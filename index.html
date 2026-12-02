@@ -175,6 +175,14 @@ body:not(.cloud) .cloud-only,body.cloud .local-only{display:none !important}
 .dots{display:inline-flex;gap:3px}
 .dots i{width:9px;height:9px;border-radius:2px;border:1.5px solid #A3AEC2;display:inline-block}
 .dots i.on{background:var(--ok);border-color:var(--ok)}
+.card-cl{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 10px;cursor:default}
+.card-cl-h{font-weight:600}
+.card-ck{display:inline-flex;align-items:center;gap:4px;cursor:pointer;color:var(--ink-2);font-weight:600;min-height:26px}
+.card-ck input{width:16px;height:16px;margin:0;accent-color:var(--ok);cursor:pointer}
+.card-ck input:checked+span{color:var(--ink-3);text-decoration:line-through}
+.card-cl.late .card-ck input:not(:checked)+span{color:#9A3B12}
+.card-cl-all{border:1px solid var(--rule);background:var(--sheet);border-radius:999px;padding:2px 9px;font:inherit;font-size:11.5px;font-weight:700;color:var(--ink-2);cursor:pointer;min-height:24px}
+.card-cl-all:hover{border-color:var(--ink-2);color:var(--ink)}
 .card-actions{display:flex;justify-content:space-between;gap:6px;align-items:center}
 .office-only{font-size:11.5px;color:var(--ink-3);text-align:right}
 .office-hint{margin:6px 0 0}
@@ -879,8 +887,8 @@ const TUTOR_STATUSES = ['todo', 'in_progress'];
    tutor { key:'takeAttendance', label:'Take attendance' }, { key:'writeLessonNotes', label:'Write lesson notes' }, { key:'checkHomework', label:'Check homework' } */
 const CHECKLISTS = {
   admin: [
-    { key:'checkWorksheets', label:'Check worksheets' },
-    { key:'sendClassLink',   label:'Send class link to students' },
+    { key:'checkWorksheets', label:'Check worksheets',            short:'Worksheets' },
+    { key:'sendClassLink',   label:'Send class link to students', short:'Class link' },
   ],
   tutor: [],
 };
@@ -1661,6 +1669,7 @@ const Repo = (() => {
       await batch(ops); return ids;
     },
     updatePlan: (id, patch) => batch([{ op:'update', col:'classes', id, patch:{ ...patch, updatedAt:now() } }]),
+    plansMany: items => batch(items.map(x => ({ op:'update', col:'classes', id:x.id, patch:{ ...x.patch, updatedAt:now() } }))),
     updateProgress: (id, patch) => batch([{ op:'update', col:'classProgress', id, patch:{ ...patch, updatedAt:now(), updatedBy:auth()?.uid } }]),
     editClass(id, planPatch, progressPatch) {
       const t = now();
@@ -2297,6 +2306,7 @@ function bulkBarHTML(list) {
     ${n ? '<button type="button" class="btn btn-sm btn-onink" data-action="select-clear">Clear</button>' : ''}
     <span class="spacer"></span>
     <span class="bulk-move"><span>Move to</span>${STATUSES.filter(st => isAdmin() || TUTOR_STATUSES.includes(st.id)).map(st => `<button type="button" class="btn btn-sm btn-light" data-action="bulk-move" data-status="${st.id}" ${n ? '' : 'disabled'}>${st.label}</button>`).join('')}</span>
+    ${can('assign') ? `<button type="button" class="btn btn-sm btn-light" data-action="bulk-tick" ${n ? '' : 'disabled'}>${icon('check')}Tick admin checklist</button>` : ''}
     ${can('assign') ? `<label class="view-as" style="color:#fff" for="bulk-tutor">Assign to<select id="bulk-tutor"><option value="">Choose a tutor</option>${activeTutors().map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
     <button type="button" class="btn btn-sm btn-light" data-action="bulk-assign" ${n ? '' : 'disabled'}>Assign</button>` : ''}
     <button type="button" class="btn btn-sm btn-onink" data-action="select-mode">Done</button>
@@ -2306,6 +2316,29 @@ function dotsHTML(c, g, label) {
   if (!CHECKLISTS[g].length) return '';
   const cl = checklistOf(c, g), done = CHECKLISTS[g].filter(i => cl[i.key]?.done).length;
   return `<span class="prog" title="${label} checklist: ${done} of ${CHECKLISTS[g].length} done">${label}<span class="dots" aria-hidden="true">${CHECKLISTS[g].map(i => `<i class="${cl[i.key]?.done ? 'on' : ''}"></i>`).join('')}</span><span class="sr-only">${done} of ${CHECKLISTS[g].length} done</span></span>`;
+}
+/* The admin checklist ticked right on the board card, plus "Tick all" */
+function cardChecklistHTML(c) {
+  if (ui.selectMode || !can('checklist.admin', c) || !CHECKLISTS.admin.length) return dotsHTML(c, 'admin', 'Admin');
+  const cl = checklistOf(c, 'admin'), open = openItems(c, 'admin').length;
+  const late = open && classAlerts(c).some(a => a.group === 'admin' && a.level === 'overdue');
+  return `<span class="card-cl${late ? ' late' : ''}" data-action="noop" role="group" aria-label="Admin checklist for ${esc(c.title)}">
+    <span class="card-cl-h">Admin</span>
+    ${CHECKLISTS.admin.map(i => { const st = cl[i.key] || {}, id = `bk-${c.id}-${i.key}`;
+      return `<label class="card-ck" for="${id}" title="${esc(i.label)}${st.done ? `: done by ${esc(st.byName || 'someone')}, ${esc(fmtStamp(st.at))}` : ''}"><input type="checkbox" id="${id}" data-change="tick" data-id="${c.id}" data-group="admin" data-key="${i.key}" ${st.done ? 'checked' : ''}><span>${esc(i.short || i.label)}</span></label>`; }).join('')}
+    ${open > 1 ? `<button type="button" class="card-cl-all" data-action="tick-all" data-id="${c.id}">Tick all</button>` : ''}
+  </span>`;
+}
+/* tick every open admin item on these classes, with Undo */
+async function tickAll(ids) {
+  const list = ids.map(id => Repo.getClass(id)).filter(c => c && can('checklist.admin', c) && openItems(c, 'admin').length);
+  if (!list.length) { toast(ids.length > 1 ? 'Those admin checklists are already done.' : 'This admin checklist is already done.'); return; }
+  const before = list.map(c => ({ id:c.id, patch:Object.fromEntries(CHECKLISTS.admin.map(i => [`adminChecklist.${i.key}`, c.adminChecklist?.[i.key] || { done:false }])) }));
+  const stamp = doneStamp();
+  const r = await run(() => Repo.plansMany(list.map(c => ({ id:c.id, patch:Object.fromEntries(openItems(c, 'admin').map(i => [`adminChecklist.${i.key}`, stamp])) }))));
+  if (!r.ok) return;
+  if (ids.length > 1) { ui.selected.clear(); ui.selectMode = false; renderMain(); }
+  toast(list.length > 1 ? `Admin checklist ticked on ${plural(list.length, 'class', 'classes')}.` : `Admin checklist ticked for ${list[0].title}.`, { action:{ label:'Undo', fn:() => run(() => Repo.plansMany(before)) } });
 }
 /* "Completed by Kru Mo · Mon 9 Nov, 20:31" and who marked the cancellation, on the card */
 const STATUS_DONE = { todo:'Moved back to To-Do', in_progress:'Moved to In Progress', completed:'Completed' };
@@ -2353,7 +2386,7 @@ function cardHTML(c) {
       <span>${icon('user')}${esc(classTutor(c))}</span>
       <span>${icon('users')}${plural(c.studentIds.length, 'student')}</span>
     </div>
-    <div class="progress">${dotsHTML(c, 'admin', 'Admin')}${dotsHTML(c, 'tutor', 'Tutor')}${n ? `<span class="prog">Attendance ${marked}/${n}</span>` : ''}</div>
+    <div class="progress">${cardChecklistHTML(c)}${dotsHTML(c, 'tutor', 'Tutor')}${n ? `<span class="prog">Attendance ${marked}/${n}</span>` : ''}</div>
     ${whoHTML(c)}
     ${movable ? `<div class="card-actions">
       ${canPrev ? `<button type="button" class="btn btn-sm btn-quiet" data-action="move" data-id="${c.id}" data-status="${prev.id}" aria-label="Move to ${prev.label}">${icon('left')}${prev.label}</button>` : '<span></span>'}
@@ -4476,6 +4509,9 @@ const actions = {
   'select-clear': () => { ui.selected.clear(); renderMain(); },
   'bulk-assign': () => bulkAssign(),
   'bulk-move': el => bulkMove(el.dataset.status),
+  'bulk-tick': () => tickAll([...ui.selected]),
+  'tick-all': el => tickAll([el.dataset.id]),
+  noop: () => {},   // a part of a card that does its own thing (keeps the card from opening)
   'select-col': el => { boardClasses().filter(c => c.status === el.dataset.status).forEach(c => ui.selected.add(c.id)); renderMain(); },
   'cal-mode': el => { ui.cal.mode = el.dataset.mode; saveUI(); renderMain(); },
   'cal-nav': el => { const n = Number(el.dataset.dir), m = ui.cal.mode; ui.cal.date = m === 'month' ? addMonths(ui.cal.date, n) : addDays(ui.cal.date, m === 'week' ? 7 * n : n); renderMain(); },
