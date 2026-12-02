@@ -102,6 +102,12 @@ service cloud.firestore {
             && p.statusLog[p.statusLog.size() - 1].to == p.status);
     }
 
+    // A tutor moves a class only between To-Do and In Progress; only the office marks it Completed (tutor pay counts Completed classes)
+    function statusMoveOk(p, prior) {
+      return p.status == prior.get('status', 'todo')
+        || (p.status in ['todo', 'in_progress'] && prior.get('status', 'todo') in ['todo', 'in_progress']);
+    }
+
     match /classes/{classId} {
       // a tutor's query must ask for their own classes: where('tutorId', '==', theirId)
       allow read: if isAdmin() || (isTutor() && resource.data.tutorId == myTutorId());
@@ -113,6 +119,7 @@ service cloud.firestore {
         && request.resource.data.progress.status in ['todo', 'in_progress', 'completed']
         && request.resource.data.progress.updatedBy == request.auth.uid
         && statusLogOk(request.resource.data.progress, resource.data.get('progress', {}))
+        && statusMoveOk(request.resource.data.progress, resource.data.get('progress', {}))
       );
     }
   }

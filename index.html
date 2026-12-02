@@ -175,7 +175,9 @@ body:not(.cloud) .cloud-only,body.cloud .local-only{display:none !important}
 .dots{display:inline-flex;gap:3px}
 .dots i{width:9px;height:9px;border-radius:2px;border:1.5px solid #A3AEC2;display:inline-block}
 .dots i.on{background:var(--ok);border-color:var(--ok)}
-.card-actions{display:flex;justify-content:space-between;gap:6px}
+.card-actions{display:flex;justify-content:space-between;gap:6px;align-items:center}
+.office-only{font-size:11.5px;color:var(--ink-3);text-align:right}
+.office-hint{margin:6px 0 0}
 .who{display:flex;flex-direction:column;gap:2px;margin-top:6px;font-size:12px;line-height:1.35;color:var(--ink-3)}
 .who>span{display:block}
 .who .icon{vertical-align:-2px;margin-right:4px}
@@ -869,6 +871,8 @@ const STATUSES = [
   { id:'completed',   label:'Completed' },
 ];
 const STATUS_IDS = STATUSES.map(s => s.id);
+/* Tutors move their classes between these two; only the office marks a class Completed (tutor pay counts Completed classes) */
+const TUTOR_STATUSES = ['todo', 'in_progress'];
 /* Checklists shown on each class. A group with no items is hidden everywhere.
    Switched off for now (put back here to show them again; saved ticks are kept):
    admin { key:'verifyPayment', label:'Verify payment' }
@@ -1263,6 +1267,7 @@ const Rules = (() => {
           && after.tutorId === before.tutorId
           && changedOnly(before, after, PROGRESS_KEYS)
           && STATUS_IDS.includes(after.status)
+          && (after.status === before.status || (TUTOR_STATUSES.includes(before.status) && TUTOR_STATUSES.includes(after.status)))   // only the office marks Completed
           && after.updatedBy === auth.uid);
       case 'tutors':
         if (c.isAdmin) return true;
@@ -1806,6 +1811,12 @@ function can(action, c) {
     default: return false;
   }
 }
+/* may the signed-in person move this class to that status? */
+function canMoveTo(c, status) {
+  if (!c || c.status === status || !can('class.move', c)) return false;
+  return isAdmin() || (TUTOR_STATUSES.includes(c.status) && TUTOR_STATUSES.includes(status));
+}
+const ONLY_OFFICE = 'Only the office can mark a class Completed, or move a Completed class.';
 async function run(fn) {
   try { return { ok:true, value:await fn() }; }
   catch (e) {
@@ -2285,7 +2296,7 @@ function bulkBarHTML(list) {
     <button type="button" class="btn btn-sm btn-onink" data-action="select-all" ${list.length ? '' : 'disabled'}>Select all ${list.length}</button>
     ${n ? '<button type="button" class="btn btn-sm btn-onink" data-action="select-clear">Clear</button>' : ''}
     <span class="spacer"></span>
-    <span class="bulk-move"><span>Move to</span>${STATUSES.map(st => `<button type="button" class="btn btn-sm btn-light" data-action="bulk-move" data-status="${st.id}" ${n ? '' : 'disabled'}>${st.label}</button>`).join('')}</span>
+    <span class="bulk-move"><span>Move to</span>${STATUSES.filter(st => isAdmin() || TUTOR_STATUSES.includes(st.id)).map(st => `<button type="button" class="btn btn-sm btn-light" data-action="bulk-move" data-status="${st.id}" ${n ? '' : 'disabled'}>${st.label}</button>`).join('')}</span>
     ${can('assign') ? `<label class="view-as" style="color:#fff" for="bulk-tutor">Assign to<select id="bulk-tutor"><option value="">Choose a tutor</option>${activeTutors().map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('')}</select></label>
     <button type="button" class="btn btn-sm btn-light" data-action="bulk-assign" ${n ? '' : 'disabled'}>Assign</button>` : ''}
     <button type="button" class="btn btn-sm btn-onink" data-action="select-mode">Done</button>
@@ -2326,8 +2337,9 @@ function historyHTML(c) {
 }
 function cardHTML(c) {
   const q = qual(c.qualification), sel = ui.selectMode, picked = ui.selected.has(c.id);
-  const movable = !sel && can('class.move', c);
   const i = STATUS_IDS.indexOf(c.status), prev = STATUSES[i - 1], next = STATUSES[i + 1];
+  const canPrev = prev && canMoveTo(c, prev.id), canNext = next && canMoveTo(c, next.id);
+  const movable = !sel && (canPrev || canNext), officeOnly = !sel && !isAdmin() && can('class.move', c) && next && !canNext;
   const act = activeIds(c), n = act.length, marked = act.filter(id => c.attendance?.[id]?.status).length, ccN = c.studentIds.length - n;
   const ccBadge = c.tutorCancel ? '<span class="badge badge-cc">Tutor cancelled</span>' : !ccN ? '' : `<span class="badge badge-cc">${n ? `${ccN} of ${c.studentIds.length} cancelled` : 'Cancelled (CC)'}</span>`;
   return `<article class="card${c.status === 'completed' ? ' is-done' : ''}${picked ? ' selected' : ''}" style="${colourVars(c)}" data-action="${sel ? 'toggle-select' : 'open-class'}" data-id="${c.id}" tabindex="0" ${movable ? 'draggable="true"' : ''} ${sel ? `aria-pressed="${picked}"` : ''} aria-label="${esc(c.title)}, ${esc(dayLabel(c.date))} ${hm(c.startTime)}. ${sel ? 'Press Enter to select.' : 'Press Enter to open.'}">
@@ -2344,8 +2356,8 @@ function cardHTML(c) {
     <div class="progress">${dotsHTML(c, 'admin', 'Admin')}${dotsHTML(c, 'tutor', 'Tutor')}${n ? `<span class="prog">Attendance ${marked}/${n}</span>` : ''}</div>
     ${whoHTML(c)}
     ${movable ? `<div class="card-actions">
-      ${prev ? `<button type="button" class="btn btn-sm btn-quiet" data-action="move" data-id="${c.id}" data-status="${prev.id}" aria-label="Move to ${prev.label}">${icon('left')}${prev.label}</button>` : '<span></span>'}
-      ${next ? `<button type="button" class="btn btn-sm btn-quiet" data-action="move" data-id="${c.id}" data-status="${next.id}" aria-label="Move to ${next.label}">${next.label}${icon('right')}</button>` : ''}
+      ${canPrev ? `<button type="button" class="btn btn-sm btn-quiet" data-action="move" data-id="${c.id}" data-status="${prev.id}" aria-label="Move to ${prev.label}">${icon('left')}${prev.label}</button>` : '<span></span>'}
+      ${canNext ? `<button type="button" class="btn btn-sm btn-quiet" data-action="move" data-id="${c.id}" data-status="${next.id}" aria-label="Move to ${next.label}">${next.label}${icon('right')}</button>` : officeOnly ? '<span class="office-only">The office marks it Completed</span>' : ''}
     </div>` : ''}
   </article>`;
 }
@@ -3043,7 +3055,8 @@ function drawerHTML(c) {
             : `In person: ${esc(c.room || 'room not set')}`}</dd></div>
           <div><dt>${icon('user')}<span class="sr-only">Tutor</span></dt><dd>${esc(classTutor(c))}</dd></div>
         </dl>
-        <div class="seg" role="group" aria-label="Status">${STATUSES.map(s => `<button type="button" data-action="move" data-id="${c.id}" data-status="${s.id}" aria-pressed="${c.status === s.id}" ${can('class.move', c) ? '' : 'disabled'}>${s.label}</button>`).join('')}</div>
+        <div class="seg" role="group" aria-label="Status">${STATUSES.map(s => `<button type="button" data-action="move" data-id="${c.id}" data-status="${s.id}" aria-pressed="${c.status === s.id}" ${c.status === s.id || canMoveTo(c, s.id) ? '' : `disabled title="${esc(ONLY_OFFICE)}"`}>${s.label}</button>`).join('')}</div>
+        ${!isAdmin() && can('class.move', c) ? `<p class="hint office-hint">${c.status === 'completed' ? 'The office marked this class Completed.' : 'When the class is done, the office checks it and marks it Completed.'}</p>` : ''}
         ${whoHTML(c)}
         ${!can('class.edit', c) ? `<p class="hint" style="margin-top:8px">${icon('lock', 'icon icon-xs')} Subject, time, students and links are set by the admin.</p>` : ''}
         ${c.tutorCancel ? `<div class="alerts"><div class="alert alert-cc">${icon('x')}<div><strong>The tutor cancelled this class</strong><span>No student is charged and the tutor isn’t paid. The time shows as free in the calendar.</span></div></div></div>`
@@ -3209,7 +3222,8 @@ const saveStatus = (id, status, prev) => saveStatuses([{ id, status, prev }]);
 async function bulkMove(status) {
   const label = STATUSES.find(x => x.id === status).label;
   const list = [...ui.selected].map(id => Repo.getClass(id)).filter(c => c && can('class.move', c));
-  const todo = list.filter(c => c.status !== status).sort(byStart);
+  const todo = list.filter(c => canMoveTo(c, status)).sort(byStart);
+  if (!todo.length && list.some(c => c.status !== status)) { toast(ONLY_OFFICE, { tone:'warn' }); return; }
   if (!todo.length) { toast(list.length ? `Those classes are already in ${label}.` : 'Select some classes first.', { tone:'warn' }); return; }
   const names = todo.slice(0, 4).map(c => `${fmtD(c.date, { day:'numeric', month:'short' })} ${hm(c.startTime)} ${c.title}`).join('; ');
   const ok = await confirmDialog({ title:`Move ${plural(todo.length, 'class', 'classes')} to ${label}?`, body:`${names}${todo.length > 4 ? `; and ${todo.length - 4} more` : ''}. Each class records that you moved it.`, ok:`Move to ${label}` });
@@ -3223,6 +3237,7 @@ async function bulkMove(status) {
 const ccLogWith = (c, entry) => ({ ccLog:[...(c.ccLog || []), logEntry(entry)].slice(-30) });
 async function moveClass(id, status) {
   const c = Repo.getClass(id); if (!c || c.status === status || !STATUS_IDS.includes(status)) return;
+  if (!canMoveTo(c, status)) { toast(ONLY_OFFICE, { tone:'warn' }); return; }
   const prev = c.status;
   const r = await saveStatus(id, status, prev);
   if (!r.ok) return;
@@ -4650,6 +4665,7 @@ function bindDnD() {
   document.addEventListener('dragover', e => {
     if (!ui.dragging) return;
     const col = e.target.closest?.('.col'); if (!col) return;
+    if (!canMoveTo(Repo.getClass(ui.dragging), col.dataset.status) && Repo.getClass(ui.dragging)?.status !== col.dataset.status) { col.classList.remove('drop-target'); return; }   // not allowed here
     e.preventDefault(); e.dataTransfer.dropEffect = 'move';
     $$('.col.drop-target').forEach(x => x !== col && x.classList.remove('drop-target'));
     col.classList.add('drop-target');
@@ -4665,7 +4681,7 @@ function bindDnD() {
     const id = e.dataTransfer.getData('text/plain') || ui.dragging;
     ui.dragging = null;
     $$('.col.drop-target').forEach(x => x.classList.remove('drop-target'));
-    moveClass(id, col.dataset.status);
+    moveClass(id, col.dataset.status);   // refuses, with a message, what the person may not do
   });
 }
 
