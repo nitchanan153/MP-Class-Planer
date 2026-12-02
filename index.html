@@ -789,12 +789,12 @@ const MPPM = 0.9; // month calendar pixels per minute
    change it in Manage → Tutors and rates (saved as settings.levelPrices). */
 const BOARDS = ['UK', 'US', 'University'];
 const QUALS = [
-  { id:'pre_igcse',  board:'UK',         label:'Pre-IGCSE',           note:'Year 9 and below', price:1200, color:'#3F88B8' },
-  { id:'igcse',      board:'UK',         label:'IGCSE',               note:'Year 10–11',       price:1300, color:'#2B5F9E' },
+  { id:'pre_igcse',  board:'UK',         label:'Pre-IGCSE',           note:'Year 8 and below', price:1200, color:'#3F88B8' },
+  { id:'igcse',      board:'UK',         label:'IGCSE',               note:'Year 9–11',        price:1300, color:'#2B5F9E' },
   { id:'as_a_level', board:'UK',         label:'AS / A-level',        note:'Year 12–13',       price:1500, color:'#8A3A73' },
-  { id:'my_6_7',     board:'US',         label:'Middle Years G6–7',   note:'Grade 6–7',    price:1200, color:'#2F8A57' },
-  { id:'my_8_9',     board:'US',         label:'Middle Years G8–9',   note:'Grade 8–9',    price:1300, color:'#A87406' },
-  { id:'ib_a_level', board:'US',         label:'IB / A-level G11–12', note:'Grade 11–12',  price:1500, color:'#B4532A' },
+  { id:'my_6_7',     board:'US',         label:'Below Grade 8',       note:'',                 price:1200, color:'#2F8A57' },   // ids kept from an earlier naming
+  { id:'my_8_9',     board:'US',         label:'Middle Grade',        note:'Grade 8–10',       price:1300, color:'#A87406' },
+  { id:'ib_a_level', board:'US',         label:'IB / A-level',        note:'Grade 11–12',      price:1500, color:'#B4532A' },
   { id:'university', board:'University', label:'University',          note:'',             price:null, color:'#5B4BA8' },
 ];
 const QUAL_ALIAS = { gcse:'igcse', as_level:'as_a_level', a_level:'as_a_level' };   // older classes
@@ -836,8 +836,8 @@ const AUTO_COLOURS = (() => {
 })();
 const NO_COLOUR = '#8C96A8';
 const isHex = v => /^#[0-9a-f]{6}$/i.test(String(v || ''));
-/* Used only when importing: Year 9 and below Pre-IGCSE, Y10–11 IGCSE, Y12–13 AS / A-level */
-const yearToQual = y => !y ? '' : y <= 9 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';
+/* Used only when importing: Year 8 and below Pre-IGCSE, Y9–11 IGCSE, Y12–13 AS / A-level */
+const yearToQual = y => !y ? '' : y <= 8 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';
 /* Year groups per system: UK Year 5–13, US Grade 5–12, University Year 1–4 (stored as the number) */
 const YEAR_RANGES = { UK:[5,6,7,8,9,10,11,12,13], US:[5,6,7,8,9,10,11,12], University:[1,2,3,4] };
 const yearsFor = sys => YEAR_RANGES[sys] || YEAR_RANGES.UK;
@@ -859,8 +859,8 @@ const levelFor = (c, sid) => classLevel(c) || (sid ? stuLevel(Repo.student(sid))
 function suggestQual(sys, y) {
   if (sys === 'University') return 'university';
   if (!y) return null;
-  if (sys === 'US') return y <= 7 ? 'my_6_7' : y <= 9 ? 'my_8_9' : y >= 11 ? 'ib_a_level' : null;
-  return y <= 9 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';   // IGCSE is Year 10–11, AS / A-level Year 12–13
+  if (sys === 'US') return y <= 7 ? 'my_6_7' : y <= 10 ? 'my_8_9' : 'ib_a_level';   // below Grade 8, Middle Grade 8–10, IB / A-level 11–12
+  return y <= 8 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';   // Pre-IGCSE Year 8 and below, IGCSE Year 9–11, AS / A-level Year 12–13
 }
 const SUBJECTS = ['Mathematics','Additional Mathematics','Further Mathematics','Physics','Chemistry','Biology','Combined Science','English Language','English Literature','English as a Second Language','Economics','Business','Accounting','Computer Science','Psychology','Geography','History','Thai','Chinese'];
 const STATUSES = [
