@@ -294,10 +294,12 @@ button.free:hover{background:rgba(34,96,211,.12);border-color:var(--focus)}
 .mg.mg-short .mg-col{background-image:linear-gradient(to bottom,var(--ruling) 1px,transparent 1px);background-size:100% var(--hh);background-position:0 0}
 .mg.mg-short .mg-ev .ev-time,.mg.mg-short .mg-ev .ev-sub{display:none}
 .mg.mg-short .mg-ev{padding:1px 3px}
-.mg.mg-short .mg-ev strong{font-size:10px}
+.mg.mg-short .mg-ev strong{font-size:10px;line-height:1.1;white-space:normal;overflow-wrap:anywhere;text-overflow:clip}
 .mg.mg-tiny .mg-ev{padding:0;border-left-width:2px;border-radius:2px;box-shadow:0 0 0 .5px #fff}
-.mg.mg-tiny .mg-ev>:not(.flag){display:none}
-.mg.mg-tiny .mg-ev .flag{width:5px;height:5px;top:1px;right:1px}
+.mg.mg-tiny .mg-ev .ev-time,.mg.mg-tiny .mg-ev .ev-sub{display:none}
+.mg.mg-tiny .mg-ev strong{display:block;font-size:var(--evf,9px);line-height:1.08;letter-spacing:-.02em;white-space:normal;overflow-wrap:anywhere;text-overflow:clip;padding:2px 0 0 1px}
+.mg.mg-tiny .mg-ev.pv strong{font-weight:600}
+.mg.mg-tiny .mg-ev .flag{top:0;left:0;right:0;width:auto;height:2px;border-radius:0;box-shadow:none}   /* a stripe, so it doesn't cover the name */
 .mg.mg-tiny .mg-free{left:1px;right:1px;padding:0;border-width:1px;border-radius:2px}
 .mg.mg-tiny .mg-tutor{padding:0;justify-content:center;font-size:10px}
 .mg-day.narrow{justify-content:center;padding:0 1px}
@@ -2660,7 +2662,7 @@ function monthGridHTML(md) {
       if (x.p) return pvHTML(x, rs, ppm, true, false, minH);
       const cl = x.c, lvl = worstLevel(classAlerts(cl)), time = `${hm(cl.startTime)}–${hm(cl.endTime)}`, w = 100 / x.n;
       const names = cl.studentIds.map(sid => studentName(cl, sid)).join(', '), sub = [cl.subject, qual(cl.qualification).id ? qual(cl.qualification).label : ''].filter(Boolean).join(', ');
-      return `<button type="button" class="ev mg-ev${cl.status === 'completed' ? ' done' : ''}${x.n > 1 ? ' clash' : ''}" style="${colourVars(cl)};top:${y(x.s)}px;height:${Math.max(minH, y(x.e) - y(x.s) - 1)}px;left:calc(${x.lane * w}% + 2px);width:calc(${w}% - 4px)" data-action="open-class" data-id="${cl.id}" title="${esc(`${time} ${cl.title}, ${courseLabel(cl)} (${classTutor(cl)})${names ? `: ${names}` : ''}${x.n > 1 ? '. Overlaps another class.' : ''}`)}" aria-label="${esc(`${cl.title}, ${time}`)}">${lvl ? `<span class="flag ${lvl}"></span>` : ''}<span class="ev-time">${time}</span><strong>${esc(cl.title)}</strong>${sub ? `<span class="ev-sub">${esc(sub)}</span>` : ''}</button>`;
+      return `<button type="button" class="ev mg-ev${cl.status === 'completed' ? ' done' : ''}${x.n > 1 ? ' clash' : ''}" style="${colourVars(cl)};top:${y(x.s)}px;height:${Math.max(minH, y(x.e) - y(x.s) - 1)}px;left:calc(${x.lane * w}% + ${tiny ? 1 : 2}px);width:calc(${w}% - ${tiny ? 2 : 4}px)" data-action="open-class" data-id="${cl.id}" title="${esc(`${time} ${cl.title}, ${courseLabel(cl)} (${classTutor(cl)})${names ? `: ${names}` : ''}${x.n > 1 ? '. Overlaps another class.' : ''}`)}" aria-label="${esc(`${cl.title}, ${time}`)}">${lvl ? `<span class="flag ${lvl}"></span>` : ''}<span class="ev-time">${time}</span><strong>${esc(cl.title)}</strong>${sub ? `<span class="ev-sub">${esc(sub)}</span>` : ''}</button>`;
     }).join('');
     const ghosts = c.ghosts.map(x => {
       const cl = x.c, time = `${hm(cl.startTime)}–${hm(cl.endTime)}`;
@@ -2680,7 +2682,7 @@ function monthGridHTML(md) {
   }).join('');
   const firstStart = md.list.length ? Math.min(...md.list.map(c => toMin(c.startTime))) : '';
   return `${ui.notesBlocked ? `<div class="notice"><span>Day notes can’t be shown or saved until the updated Firestore rules are published (Firebase console → Firestore Database → Rules).</span></div>` : ''}
-  <div class="mg${z < 1 ? ' mg-z' : ''}${short ? ' mg-short' : ''}${tiny ? ' mg-tiny' : ''}" id="mt" data-rs="${rs}" data-first="${firstStart}" data-ppm="${ppm}" style="--hh:${60 * ppm}px;--cw:${cw}px;--hd:${multi ? 58 : 36}px">
+  <div class="mg${z < 1 ? ' mg-z' : ''}${short ? ' mg-short' : ''}${tiny ? ' mg-tiny' : ''}" id="mt" data-rs="${rs}" data-first="${firstStart}" data-ppm="${ppm}" style="--hh:${60 * ppm}px;--cw:${cw}px;--evf:${Math.max(8, Math.min(10.5, Math.round(cw * 0.24 * 2) / 2))}px;--hd:${multi ? 58 : 36}px">
     <div class="mg-inner" style="grid-template-columns:60px repeat(${cols.length}, var(--cw))">
       <div class="mg-corner" style="grid-row:span ${multi ? 2 : 1}">GMT+7</div>${dayHeads}
       ${tutorHeads}
