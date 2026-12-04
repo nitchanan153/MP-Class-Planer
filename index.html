@@ -286,6 +286,26 @@ button.free:hover{background:rgba(34,96,211,.12);border-color:var(--focus)}
 .nowline::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--red)}
 .mt-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
 .mt-bar select{width:auto}
+.cal-zoom{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink-2)}
+.cal-zoom input[type=range]{width:110px;padding:0;border:0;background:none;accent-color:#2B5F9E}
+.cal-zoom output{min-width:2.6em;font-variant-numeric:tabular-nums}
+.cal-zoom .btn-z{width:28px;padding:2px 0;justify-content:center;font-size:16px;line-height:1.1}
+.mg.mg-z{min-height:0}
+.mg.mg-short .mg-col{background-image:linear-gradient(to bottom,var(--ruling) 1px,transparent 1px);background-size:100% var(--hh);background-position:0 0}
+.mg.mg-short .mg-ev .ev-time,.mg.mg-short .mg-ev .ev-sub{display:none}
+.mg.mg-short .mg-ev{padding:1px 3px}
+.mg.mg-short .mg-ev strong{font-size:10px}
+.mg.mg-tiny .mg-ev{padding:0;border-left-width:2px;border-radius:2px;box-shadow:0 0 0 .5px #fff}
+.mg.mg-tiny .mg-ev>:not(.flag){display:none}
+.mg.mg-tiny .mg-ev .flag{width:5px;height:5px;top:1px;right:1px}
+.mg.mg-tiny .mg-free{left:1px;right:1px;padding:0;border-width:1px;border-radius:2px}
+.mg.mg-tiny .mg-tutor{padding:0;justify-content:center;font-size:10px}
+.mg-day.narrow{justify-content:center;padding:0 1px}
+.mg-day.narrow strong{font-size:12.5px}
+.mg-day.narrow .flag{position:absolute;top:3px;right:2px;margin:0;width:6px;height:6px}
+.mg-note.mini{min-height:16px;padding:3px 0;display:flex;justify-content:center;align-items:flex-start}
+.mg-note-l.mini{font-size:11px;padding:3px 6px}
+.note-dot{width:7px;height:7px;border-radius:50%;background:#A87406}
 .mt-stats{margin-left:auto;display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;font-size:13.5px;color:var(--ink-2)}
 .mt-stats .bad{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;font-weight:700}
 .mt-stats .bad button{border:0;background:none;padding:0;color:var(--red);font-weight:700;text-decoration:underline;text-underline-offset:2px;cursor:pointer}
@@ -799,7 +819,9 @@ body.has-bulkbar .toasts{bottom:86px}
 const TZ = 'Asia/Bangkok', TZ_OFFSET = '+07:00';
 const DB_KEY = 'classPlanner.db.v3', UI_KEY = 'classPlanner.ui.v2', SCHEMA = 3;
 const PPM = 1.1; // calendar pixels per minute
-const MPPM = 0.9; // month calendar pixels per minute
+const MPPM = 0.9; // month calendar pixels per minute, at 100%
+const ZOOM_MIN = 25; // the month calendar can shrink to 25% to see the whole month
+const mgBaseCw = k => k === 1 ? 118 : k <= 3 ? 96 : 80; // month column width at 100%, by tutors shown
 
 /* Exam boards and their qualifications. `price` is the usual price per hour a student pays (THB);
    change it in Manage → Tutors and rates (saved as settings.levelPrices). */
@@ -1796,13 +1818,13 @@ const Repo = (() => {
 const ui = {
   auth:null, view:'board', tutorView:'all',
   filters:{ q:'', qual:'all', range:null, attention:false },
-  cal:{ mode:'week', date:null, order:'date', minGap:60 },
+  cal:{ mode:'week', date:null, order:'date', minGap:60, zoom:100 },
   billMonth:null, billTab:'students', billQ:'', acctFocus:null, selectMode:false, selected:new Set(), showAllDone:false, stuQ:'', popFor:null,
   openClassId:null, drawerEnter:false, msgKind:'reminder', msgDraft:null,
   dragging:null, tgKey:null, manageTab:'tutors', confirmResolve:null, lastScreen:'', calTutors:[], notesBlocked:false, personalBlocked:false, calQ:'',
 };
-function loadUI() { try { const x = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); if (x.view) ui.view = x.view; if (x.calMode) ui.cal.mode = x.calMode; if (x.calOrder) ui.cal.order = x.calOrder; if ([30, 60, 90, 120].includes(x.minGap)) ui.cal.minGap = x.minGap; if (Array.isArray(x.calTutors)) ui.calTutors = x.calTutors.filter(v => typeof v === 'string'); } catch {} }
-function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ view:ui.view, calMode:ui.cal.mode, calOrder:ui.cal.order, minGap:ui.cal.minGap, calTutors:ui.calTutors || [] })); } catch {} }
+function loadUI() { try { const x = JSON.parse(localStorage.getItem(UI_KEY) || '{}'); if (x.view) ui.view = x.view; if (x.calMode) ui.cal.mode = x.calMode; if (x.calOrder) ui.cal.order = x.calOrder; if ([30, 60, 90, 120].includes(x.minGap)) ui.cal.minGap = x.minGap; if (Number(x.calZoom) >= ZOOM_MIN && Number(x.calZoom) <= 100) ui.cal.zoom = Math.round(x.calZoom / 5) * 5; if (Array.isArray(x.calTutors)) ui.calTutors = x.calTutors.filter(v => typeof v === 'string'); } catch {} }
+function saveUI() { try { localStorage.setItem(UI_KEY, JSON.stringify({ view:ui.view, calMode:ui.cal.mode, calOrder:ui.cal.order, minGap:ui.cal.minGap, calZoom:ui.cal.zoom, calTutors:ui.calTutors || [] })); } catch {} }
 function resetViewState() {
   ui.tutorView = 'all'; ui.filters = { q:'', qual:'all', range:null, attention:false };
   ui.selectMode = false; ui.selected.clear(); ui.openClassId = null;
@@ -2106,7 +2128,7 @@ function renderMain() {
     else {
       const day = mt.querySelector('.mg-day.today'), first = Number(mt.dataset.first), rs = Number(mt.dataset.rs);
       mt.scrollLeft = day ? Math.max(0, day.offsetLeft - 64 - 24) : 0;
-      mt.scrollTop = Number.isFinite(first) && first > rs ? Math.max(0, (first - 30 - rs) * MPPM) : 0;
+      mt.scrollTop = Number.isFinite(first) && first > rs ? Math.max(0, (first - 30 - rs) * Number(mt.dataset.ppm || MPPM)) : 0;
     }
     ui.tgKey = key;
   } else ui.tgKey = null;
@@ -2425,8 +2447,8 @@ const calClasses = () => Repo.classes().filter(c => !can('assign') || calShows(c
 const calPersonal = () => Repo.personal().filter(p => p.tutorId === myTutorId());
 const canPersonal = () => !!myTutorId();
 const pvItem = p => ({ p, s:toMin(p.startTime), e:toMin(p.endTime) });
-function pvHTML(x, rs, ppm = PPM, compact = false, showTutor = false) {
-  const p = x.p, w = 100 / x.n, gap = compact ? 2 : 3, top = (x.s - rs) * ppm, h = Math.max(compact ? 16 : 24, (x.e - x.s) * ppm - (compact ? 1 : 2));
+function pvHTML(x, rs, ppm = PPM, compact = false, showTutor = false, minH = compact ? 16 : 24) {
+  const p = x.p, w = 100 / x.n, gap = compact ? 2 : 3, top = (x.s - rs) * ppm, h = Math.max(minH, (x.e - x.s) * ppm - (compact ? 1 : 2));
   const when = `${hm(p.startTime)}–${hm(p.endTime)}`;
   return `<button type="button" class="ev pv${compact ? ' mg-ev' : ''}" style="top:${top}px;height:${h}px;left:calc(${x.lane * w}% + ${gap}px);width:calc(${w}% - ${gap * 2}px)" data-action="open-pv" data-id="${esc(p.id)}" title="${esc(`${p.title}, ${when} (personal time${showTutor ? `, ${tutorName(p.tutorId)}` : ''})`)}">
     <span class="ev-time">${when}</span><strong>${esc(p.title)}</strong>${compact ? '' : `<span class="ev-sub">Personal${showTutor ? `, ${esc(tutorName(p.tutorId))}` : ''}</span>`}</button>`;
@@ -2471,7 +2493,7 @@ function calendarHTML() {
     ${md ? monthBarHTML(md) : ''}
     <div class="legend"><span>Colour shows the student</span><span><i style="background:${NO_COLOUR}"></i>No colour set</span>${can('manage') ? '<button type="button" class="btn btn-sm" data-action="manage" data-tab="students">Set student colours</button>' : ''}${c.mode !== 'week' ? `<span><i class="free-swatch"></i>${md ? `Free for ${fmtDur(c.minGap)} or more` : 'Free'}</span>` : ''}${canPersonal() ? '<span><i class="pv-swatch"></i>Personal time (only you see it)</span>' : ''}<span class="hint">${hint}</span></div>
     ${calJumpHTML(c.mode === 'month' ? [monthStart(c.date), addDays(addMonths(c.date, 1), -1)] : c.mode === 'week' ? [ws, we] : [c.date, c.date])}
-    ${md ? monthGridHTML(md) : c.mode === 'week' ? weekHTML() : dayHTML()}
+    ${md ? `<div id="mg-wrap">${monthGridHTML(md)}</div>` : c.mode === 'week' ? weekHTML() : dayHTML()}
   </div>`;
 }
 /* ---------- Find a student: highlights their classes in the calendar and lists the next ones ---------- */
@@ -2561,31 +2583,72 @@ function monthBarHTML(md) {
     : `${plural(live.length, 'class', 'classes')}${md.multi ? ` across ${plural(teaching, 'tutor')}` : ''}, ${hoursLabel(mins)} of teaching${cc ? `, ${cc} cancelled (CC)` : ''}`;
   return `<div class="mt-bar">
     <div class="seg" role="group" aria-label="Order days">${[['date', 'By date'], ['weekday', 'By weekday']].map(([k, l]) => `<button type="button" data-action="cal-order" data-order="${k}" aria-pressed="${ui.cal.order === k}">${l}</button>`).join('')}</div>
+    ${zoomCtlHTML()}
     <label class="view-as" for="mt-min">Show free gaps of at least<select id="mt-min" data-change="min-gap">${[30, 60, 90, 120].map(m => `<option value="${m}" ${ui.cal.minGap === m ? 'selected' : ''}>${fmtDur(m)}</option>`).join('')}</select></label>
     <span class="mt-stats"><span>${summary}</span>${md.clashes.length ? `<span class="bad">${icon('alert')}Overlapping classes on ${md.clashes.map(x => `<button type="button" data-action="cal-goto-day" data-date="${x.date}">${fmtD(x.date, { day:'numeric', month:'short' })}${md.multi ? ` (${esc(x.tutor.name)})` : ''}</button>`).join(', ')}</span>` : ''}</span>
   </div>`;
 }
+/* Size of the month calendar, 25–100%: columns get narrower and hours shorter, text stays readable where it fits */
+const calZoom = () => ui.cal.zoom || 100;
+function zoomCtlHTML() {
+  const z = calZoom();
+  return `<div class="cal-zoom" role="group" aria-label="Calendar size"><span>Size</span>
+    <button type="button" class="btn btn-sm btn-z" data-action="cal-zoom" data-step="-10" aria-label="Smaller" ${z <= ZOOM_MIN ? 'disabled' : ''}>−</button>
+    <input type="range" id="mt-zoom" min="${ZOOM_MIN}" max="100" step="5" value="${z}" aria-label="Calendar size" aria-valuetext="${z}%">
+    <button type="button" class="btn btn-sm btn-z" data-action="cal-zoom" data-step="10" aria-label="Bigger" ${z >= 100 ? 'disabled' : ''}>+</button>
+    <output id="mt-zoom-v" for="mt-zoom">${z}%</output>
+    <button type="button" class="btn btn-sm" data-action="cal-zoom-fit" title="Make the whole month fit the width of the screen">Fit month</button>
+    <button type="button" class="btn btn-sm btn-quiet" data-action="cal-zoom" data-step="100" ${z < 100 ? '' : 'hidden'}>Back to 100%</button></div>`;
+}
+let zoomRaf = 0;
+function setCalZoom(z) {
+  z = Math.max(ZOOM_MIN, Math.min(100, Math.round(z / 5) * 5));
+  ui.cal.zoom = z; saveUI();
+  const r = $('#mt-zoom'); if (r) { if (Number(r.value) !== z) r.value = z; r.setAttribute('aria-valuetext', `${z}%`); }
+  cancelAnimationFrame(zoomRaf); zoomRaf = requestAnimationFrame(redrawMonthGrid);
+}
+/* redraw only the grid (not the slider being dragged), keeping the same spot in the middle */
+function redrawMonthGrid() {
+  const wrap = $('#mg-wrap'); if (!wrap) return;
+  const mt = $('#mt'), G = 60, z = calZoom();
+  const fx = mt ? (mt.scrollLeft + mt.clientWidth / 2 - G) / Math.max(1, mt.scrollWidth - G) : 0, fy = mt ? (mt.scrollTop + mt.clientHeight / 2) / Math.max(1, mt.scrollHeight) : 0;
+  wrap.innerHTML = monthGridHTML(monthData());
+  const m2 = $('#mt');
+  if (m2 && mt) { m2.scrollLeft = fx * (m2.scrollWidth - G) + G - m2.clientWidth / 2; m2.scrollTop = fy * m2.scrollHeight - m2.clientHeight / 2; }
+  const o = $('#mt-zoom-v'); if (o) o.textContent = `${z}%`;
+  for (const b of $$('.cal-zoom [data-action="cal-zoom"]')) { const st = Number(b.dataset.step); if (st === 100) b.hidden = z >= 100; else b.disabled = st < 0 ? z <= ZOOM_MIN : z >= 100; }
+  applyCalSearch();
+}
+function fitCalZoom() {
+  const mt = $('#mt'); if (!mt) return;
+  const md = monthData(), need = mgBaseCw(md.tutors.length || 1) * md.cols.length, room = mt.clientWidth - 60 - 4;
+  setCalZoom(Math.floor(Math.min(1, room / need) * 20) * 5);
+  requestAnimationFrame(() => { const m = $('#mt'); if (m) m.scrollLeft = 0; });
+  if (need * ZOOM_MIN / 100 > room) toast(`With ${plural(md.tutors.length, 'tutor')} side by side the month is still wider than the screen at ${ZOOM_MIN}%. Pick fewer tutors above to see it all at once.`);
+}
 function monthGridHTML(md) {
   if (!md.tutors.length) return `<div class="cal-empty">No tutors yet. Add tutors under Manage, then their month shows here.</div>`;
-  const { cols, rs, re, admin, multi, tutors } = md, k = tutors.length, H = (re - rs) * MPPM;
+  const { cols, rs, re, admin, multi, tutors } = md, k = tutors.length, z = calZoom() / 100, ppm = MPPM * z, H = (re - rs) * ppm;
   const now = bkkNow(), st = Repo.settings(), open = toMin(st.dayStart), close = toMin(st.dayEnd), minGap = ui.cal.minGap;
-  const y = m => (m - rs) * MPPM, cw = k === 1 ? 118 : k <= 3 ? 96 : 80;
-  const hours = []; for (let m = rs; m < re; m += 30) hours.push(m);
+  const y = m => (m - rs) * ppm, cw = Math.max(8, Math.round(mgBaseCw(k) * z * 10) / 10);
+  const tiny = cw < 44, short = 60 * ppm < 30, narrowDay = cw * k < 64, noteEdit = cw >= 60, minH = Math.max(5, Math.round(16 * z));
+  const step = [30, 60, 120, 180].find(s => s * ppm >= 24) || 240;   // hour labels far enough apart to read
+  const hours = []; for (let m = step * ppm >= 30 ? rs : rs + step; m < re; m += step) hours.push(m);   // the top label sits lower, so skip it when crowded
   const closed = [[rs, Math.min(open, re)], [Math.max(close, rs), re]].filter(([a, b]) => b > a)
     .map(([a, b]) => `<div class="mg-closed" style="top:${y(a)}px;height:${y(b) - y(a)}px"></div>`).join('');
   const wkStart = (d, i) => i > 0 && (ui.cal.order === 'weekday' ? weekdayIdx(cols[i - 1].date) !== weekdayIdx(d) : weekdayIdx(d) === 0);
   const dayHeads = cols.filter(c => c.first).map(c => {
     const d = c.date, i = cols.indexOf(c), isToday = d === now.date, clash = md.clashes.some(x => x.date === d);
-    return `<button type="button" class="mg-day${isToday ? ' today' : ''}${wkStart(d, i) ? ' wk' : ''}${weekdayIdx(d) >= 5 ? ' wkend' : ''}" style="grid-column:span ${k}" data-action="cal-goto-day" data-date="${d}" aria-label="Open ${fmtD(d, { weekday:'long', day:'numeric', month:'long' })}">${fmtD(d, { weekday:'short' })} <strong>${Number(d.slice(8))}</strong>${clash ? '<span class="flag" title="Overlapping classes"></span>' : ''}</button>`;
+    return `<button type="button" class="mg-day${narrowDay ? ' narrow' : ''}${isToday ? ' today' : ''}${wkStart(d, i) ? ' wk' : ''}${weekdayIdx(d) >= 5 ? ' wkend' : ''}" style="grid-column:span ${k}" data-action="cal-goto-day" data-date="${d}" title="${fmtD(d, { weekday:'long', day:'numeric', month:'long' })}" aria-label="Open ${fmtD(d, { weekday:'long', day:'numeric', month:'long' })}">${narrowDay ? '' : `${fmtD(d, { weekday:'short' })} `}<strong>${Number(d.slice(8))}</strong>${clash ? '<span class="flag" title="Overlapping classes"></span>' : ''}</button>`;
   }).join('');
-  const tutorHeads = multi ? cols.map((c, i) => `<div class="mg-tutor${c.first && wkStart(c.date, i) ? ' wk' : c.first ? ' dstart' : ''}${c.date === now.date ? ' today' : ''}" style="--tc:${tutorHue(c.tutor.id)}" title="${esc(c.tutor.name)}">${esc(shortTutor(c.tutor.name))}</div>`).join('') : '';
+  const tutorHeads = multi ? cols.map((c, i) => `<div class="mg-tutor${c.first && wkStart(c.date, i) ? ' wk' : c.first ? ' dstart' : ''}${c.date === now.date ? ' today' : ''}" style="--tc:${tutorHue(c.tutor.id)}" title="${esc(c.tutor.name)}">${cw < 14 ? '' : esc(tiny ? [...shortTutor(c.tutor.name)][0] || '' : shortTutor(c.tutor.name))}</div>`).join('') : '';
   const body = cols.map((c, i) => {
     const d = c.date, t = c.tutor, isToday = d === now.date, past = d < now.date;
     const from = isToday ? Math.max(open, Math.ceil(now.min / 5) * 5) : open;
     const gaps = freeIntervals(c.items, from, close, minGap).map(f => {
       const len = f.e - f.s, style = `top:${y(f.s) + 1}px;height:${Math.max(6, y(f.e) - y(f.s) - 2)}px`;
       const range = `${hm(fromMin(f.s))}–${hm(fromMin(f.e))}`, tip = `Free ${range}`;
-      const label = len * MPPM >= 34 ? `<strong>${range}</strong>${len * MPPM >= 50 ? `<span>Free ${fmtDur(len)}</span>` : ''}` : '';
+      const label = !tiny && len * ppm >= 34 ? `<strong>${range}</strong>${len * ppm >= 50 ? `<span>Free ${fmtDur(len)}</span>` : ''}` : '';
       if (admin && !past) {
         const end = f.s + Math.min(len, Math.max(60, minGap));
         return `<button type="button" class="free mg-free" style="${style}" data-action="new-class" data-date="${d}" data-start="${fromMin(f.s)}" data-end="${fromMin(end)}" data-tutor="${t.id}" title="${tip}. Click to add a class." aria-label="Add a class for ${esc(t.name)} on ${fmtD(d, { weekday:'short', day:'numeric', month:'short' })}, free ${hm(fromMin(f.s))} to ${hm(fromMin(f.e))}">${label}</button>`;
@@ -2594,14 +2657,14 @@ function monthGridHTML(md) {
       return `<div class="free mg-free${past ? ' past' : ''}" style="${style}" title="${tip}">${label}</div>`;
     }).join('');
     const evs = c.items.map(x => {
-      if (x.p) return pvHTML(x, rs, MPPM, true);
+      if (x.p) return pvHTML(x, rs, ppm, true, false, minH);
       const cl = x.c, lvl = worstLevel(classAlerts(cl)), time = `${hm(cl.startTime)}–${hm(cl.endTime)}`, w = 100 / x.n;
       const names = cl.studentIds.map(sid => studentName(cl, sid)).join(', '), sub = [cl.subject, qual(cl.qualification).id ? qual(cl.qualification).label : ''].filter(Boolean).join(', ');
-      return `<button type="button" class="ev mg-ev${cl.status === 'completed' ? ' done' : ''}${x.n > 1 ? ' clash' : ''}" style="${colourVars(cl)};top:${y(x.s)}px;height:${Math.max(16, y(x.e) - y(x.s) - 1)}px;left:calc(${x.lane * w}% + 2px);width:calc(${w}% - 4px)" data-action="open-class" data-id="${cl.id}" title="${esc(`${time} ${cl.title}, ${courseLabel(cl)} (${classTutor(cl)})${names ? `: ${names}` : ''}${x.n > 1 ? '. Overlaps another class.' : ''}`)}" aria-label="${esc(`${cl.title}, ${time}`)}">${lvl ? `<span class="flag ${lvl}"></span>` : ''}<span class="ev-time">${time}</span><strong>${esc(cl.title)}</strong>${sub ? `<span class="ev-sub">${esc(sub)}</span>` : ''}</button>`;
+      return `<button type="button" class="ev mg-ev${cl.status === 'completed' ? ' done' : ''}${x.n > 1 ? ' clash' : ''}" style="${colourVars(cl)};top:${y(x.s)}px;height:${Math.max(minH, y(x.e) - y(x.s) - 1)}px;left:calc(${x.lane * w}% + 2px);width:calc(${w}% - 4px)" data-action="open-class" data-id="${cl.id}" title="${esc(`${time} ${cl.title}, ${courseLabel(cl)} (${classTutor(cl)})${names ? `: ${names}` : ''}${x.n > 1 ? '. Overlaps another class.' : ''}`)}" aria-label="${esc(`${cl.title}, ${time}`)}">${lvl ? `<span class="flag ${lvl}"></span>` : ''}<span class="ev-time">${time}</span><strong>${esc(cl.title)}</strong>${sub ? `<span class="ev-sub">${esc(sub)}</span>` : ''}</button>`;
     }).join('');
     const ghosts = c.ghosts.map(x => {
       const cl = x.c, time = `${hm(cl.startTime)}–${hm(cl.endTime)}`;
-      return `<button type="button" class="ev mg-ev mg-ghost cc" style="${colourVars(cl)};top:${y(x.s)}px;height:${Math.max(16, y(x.e) - y(x.s) - 1)}px" data-action="open-class" data-id="${cl.id}" title="${esc(`${time} ${cl.title}: ${cl.tutorCancel ? 'cancelled by the tutor' : 'cancelled (CC)'}. The time is free again.`)}" aria-label="${esc(`${cl.title}, ${time}, cancelled`)}"><span class="ev-time">${cancelTag(cl)}</span></button>`;
+      return `<button type="button" class="ev mg-ev mg-ghost cc" style="${colourVars(cl)};top:${y(x.s)}px;height:${Math.max(minH, y(x.e) - y(x.s) - 1)}px" data-action="open-class" data-id="${cl.id}" title="${esc(`${time} ${cl.title}: ${cl.tutorCancel ? 'cancelled by the tutor' : 'cancelled (CC)'}. The time is free again.`)}" aria-label="${esc(`${cl.title}, ${time}, cancelled`)}"><span class="ev-time">${cancelTag(cl)}</span></button>`;
     }).join('');
     const nowLine = isToday && now.min >= rs && now.min <= re ? `<div class="nowline" style="top:${y(now.min)}px"></div>` : '';
     const sep = c.first && wkStart(d, i) ? ' wk' : c.first && i > 0 && multi ? ' dstart' : '';
@@ -2610,19 +2673,20 @@ function monthGridHTML(md) {
   const notes = cols.map((c, i) => {
     const d = c.date, t = c.tutor, text = Repo.dayNote(t.id, d), sep = c.first && wkStart(d, i) ? ' wk' : c.first && i > 0 && multi ? ' dstart' : '';
     const label = `Note for ${t.name}, ${fmtD(d, { weekday:'short', day:'numeric', month:'short' })}`;
+    if (!noteEdit) return `<div class="mg-note mini${sep}${d === now.date ? ' today' : ''}"${text ? ` title="${esc(`${label}: ${text}`)}"` : ''}>${text ? `<span class="note-dot" aria-label="${esc(`${label}: ${text}`)}" role="img"></span>` : ''}</div>`;
     return `<div class="mg-note${sep}${d === now.date ? ' today' : ''}">${(admin || t.id === myTutorId()) && t.id
       ? `<textarea id="note-${esc(t.id)}-${d}" data-change="day-note" data-tutor="${esc(t.id)}" data-date="${d}" rows="3" maxlength="600" placeholder="Note" aria-label="${esc(label)}">${esc(text)}</textarea>`
       : text ? `<p title="${esc(label)}">${esc(text)}</p>` : ''}</div>`;
   }).join('');
   const firstStart = md.list.length ? Math.min(...md.list.map(c => toMin(c.startTime))) : '';
   return `${ui.notesBlocked ? `<div class="notice"><span>Day notes can’t be shown or saved until the updated Firestore rules are published (Firebase console → Firestore Database → Rules).</span></div>` : ''}
-  <div class="mg" id="mt" data-rs="${rs}" data-first="${firstStart}" style="--hh:${60 * MPPM}px;--cw:${cw}px;--hd:${multi ? 58 : 36}px">
+  <div class="mg${z < 1 ? ' mg-z' : ''}${short ? ' mg-short' : ''}${tiny ? ' mg-tiny' : ''}" id="mt" data-rs="${rs}" data-first="${firstStart}" data-ppm="${ppm}" style="--hh:${60 * ppm}px;--cw:${cw}px;--hd:${multi ? 58 : 36}px">
     <div class="mg-inner" style="grid-template-columns:60px repeat(${cols.length}, var(--cw))">
       <div class="mg-corner" style="grid-row:span ${multi ? 2 : 1}">GMT+7</div>${dayHeads}
       ${tutorHeads}
-      <div class="mg-gutter" style="height:${H}px">${hours.map(m => `<span class="tg-hour${m % 60 ? ' half' : ''}" style="top:${y(m)}px">${hm(fromMin(m))}</span>`).join('')}</div>
+      <div class="mg-gutter" style="height:${H}px">${hours[0] !== rs ? '<span hidden></span>' : ''}${hours.map(m => `<span class="tg-hour${m % 60 ? ' half' : ''}" style="top:${y(m)}px">${hm(fromMin(m))}</span>`).join('')}</div>
       ${body}
-      <div class="mg-note-l">Notes</div>${notes}
+      <div class="mg-note-l${noteEdit ? '' : ' mini'}"${noteEdit ? '' : ' title="Make the calendar bigger to write notes"'}>Notes</div>${notes}
     </div>
   </div>`;
 }
@@ -4550,6 +4614,8 @@ const actions = {
   'cal-mode': el => { ui.cal.mode = el.dataset.mode; saveUI(); renderMain(); },
   'cal-nav': el => { const n = Number(el.dataset.dir), m = ui.cal.mode; ui.cal.date = m === 'month' ? addMonths(ui.cal.date, n) : addDays(ui.cal.date, m === 'week' ? 7 * n : n); renderMain(); },
   'rate-open': el => { ui.rateOpen ||= new Set(); const id = el.dataset.id; ui.rateOpen.has(id) ? ui.rateOpen.delete(id) : ui.rateOpen.add(id); renderManage(); $(`#modal-root [data-action="rate-open"][data-id="${CSS.escape(id)}"]`)?.focus(); },
+  'cal-zoom': el => setCalZoom(Number(el.dataset.step) === 100 ? 100 : calZoom() + Number(el.dataset.step)),
+  'cal-zoom-fit': () => fitCalZoom(),
   'cal-order': el => { ui.cal.order = el.dataset.order; saveUI(); renderMain(); },
   'export-students': () => exportStudents(),
   'cal-export-menu': el => openExportPop(el),
@@ -4676,6 +4742,7 @@ function onInput(e) {
   if (t.id === 'ns-name') { showDupHint(t.value); return; }
   if (t.id === 'bill-q') { ui.billQ = t.value; filterBillRows(); return; }
   if (t.id === 'cal-q') { ui.calQ = t.value; applyCalSearch(); if (t.value.trim()) showFirstHit(); return; }
+  if (t.id === 'mt-zoom') { setCalZoom(Number(t.value)); return; }
   if (t.id === 'notes') {
     notesPending = { id:t.dataset.id, text:t.value };
     const s = $('#notes-status'); if (s) s.textContent = 'Saving…';
