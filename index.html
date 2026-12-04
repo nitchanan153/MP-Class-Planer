@@ -287,6 +287,17 @@ button.free:hover{background:rgba(34,96,211,.12);border-color:var(--focus)}
 .mt-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
 .mt-bar select{width:auto}
 .price-src{font-size:11px;white-space:nowrap}
+.sr-sub{font-size:12px;text-transform:none;letter-spacing:0;font-weight:500}
+.sr-head,.sr-row{display:grid;grid-template-columns:minmax(120px,190px) minmax(160px,1fr) 118px 34px;gap:8px;align-items:center}
+.sr-head{font-size:11.5px;font-weight:700;color:var(--ink-3);margin:2px 0 4px}
+.sr-row{margin-bottom:6px}
+.sr-row input[type=text]{width:100%;min-width:0;padding:6px 8px;font-size:13.5px}
+.sr-row .sr-name{font-weight:700}
+.sr-new{margin-top:8px;padding-top:8px;border-top:1px dashed var(--rule);grid-template-columns:minmax(120px,190px) minmax(160px,1fr) 118px auto}
+.sr-new input[type=text]{background:transparent;border-style:dashed}
+.sr-del{padding:4px;justify-content:center;color:var(--ink-3)}
+.sr-none{margin:2px 0 4px;font-size:13px}
+@media (max-width:760px){ .sr-head{display:none} .sr-row,.sr-new{grid-template-columns:1fr 118px 34px} .sr-row .sr-words{grid-column:1 / -1;grid-row:2} .sr-new{grid-template-columns:1fr 118px auto} }
 .cal-zoom{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink-2)}
 .cal-zoom input[type=range]{width:110px;padding:0;border:0;background:none;accent-color:#2B5F9E}
 .cal-zoom output{min-width:2.6em;font-variant-numeric:tabular-nums}
@@ -646,7 +657,7 @@ button.free:hover{background:rgba(34,96,211,.12);border-color:var(--focus)}
 .lv-sub{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:12px;font-weight:700;color:#6B2F5B;white-space:nowrap;margin-top:2px}
 .lv-sub .rate-in input{width:84px}
 .lp-row.lp-extra{border-top:1px dashed var(--rule);padding-top:6px}
-.lp-extras{margin-top:10px;padding-top:8px;border-top:1px dashed var(--rule);max-width:calc((100% - 36px) / 3 * 2 + 18px)}
+.lp-extras{margin-top:10px;padding-top:8px;border-top:1px dashed var(--rule);max-width:900px}
 .lp-extras h4{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:0 0 4px}
 @media (max-width:760px){ .lp-extras{max-width:none} }
 .row-del:hover{color:var(--red);background:#FDECEE}
@@ -784,7 +795,7 @@ body.has-bulkbar .toasts{bottom:86px}
                              tutorId (set by an admin when linking), email, displayName
    tutors/{tutorId}          name, active, email (Google sign-in, lower case), linkedUid (null until linked)
    tutorRates/{tutorId}      hourlyRate, currency            ADMIN ONLY (tutors can't read)
-   students/{studentId}      name, system ('UK' | 'US' | 'University'), yearGroup, level (a QUALS id), contact, color, hourlyPrice, specialPrices{ y11_maths }, active   ADMIN ONLY
+   students/{studentId}      name, system ('UK' | 'US' | 'University'), yearGroup, level (a QUALS id), contact, color, hourlyPrice, specialPrices{ <subject price id>: price }, active   ADMIN ONLY
    settings/app              schoolName, timezone, dayStart, dayEnd, rooms[],
                              ccDeadline 'HH:mm' (day before the class), payTutorLateCC, defaultStudentPrice,
                              docName, docDetails (header of pay slips and receipts)
@@ -840,11 +851,27 @@ const QUALS = [
 ];
 const QUAL_ALIAS = { gcse:'igcse', as_level:'as_a_level', a_level:'as_a_level' };   // older classes
 const NO_QUAL = { id:'', board:'', label:'Level not set', note:'', price:null, color:'#7C879C' };
-/* price rows that aren't a class level (see priceRule); they apply to every system and year group.
-   The id 'y11_maths' is kept from when this row was for Year 11 only, so saved prices still match. */
-const PRICE_EXTRAS = [{ id:'y11_maths', board:'', label:'Further / Add Maths', note:'', price:1500, color:'#8A3A73', inherit:'as_a_level' }];
+/* Subject prices: a subject listed here costs the same in every system and year group (Further / Add Maths, SAT…).
+   The office adds and removes them; they live in settings.priceRules as { id, label, words, price }. A class uses
+   one when its subject contains one of the words. Tutor pay for one falls back to the tutor's AS / A-level / SAT pay.
+   The id 'y11_maths' is kept from when Further / Add Maths was for Year 11 only, so saved prices still match. */
 const EXTRAS_HEAD = 'Every system and year group';
-const priceRows = b => [...QUALS.filter(q => q.board === b), ...PRICE_EXTRAS.filter(q => q.board === b)];
+const RULE_BASE = { board:'', note:'', color:'#8A3A73', inherit:'as_a_level' };
+const DEFAULT_PRICE_RULES = [{ id:'y11_maths', label:'Further / Add Maths', words:'Further Mathematics, Additional Mathematics', price:1500 }];
+/* subject text made comparable: lower case, "maths" / "mathematics" → "math", "additional" → "add", no punctuation */
+const normSubject = t => ` ${String(t || '').toLowerCase().replace(/mathematics|maths/g, 'math').replace(/\badditional\b|\badd\b\.?/g, 'add').replace(/[^a-z0-9\u0E00-\u0E7F]+/g, ' ').trim()} `;
+const ruleWords = r => String(r.words || '').split(/[,;\n]/).map(w => w.trim()).filter(Boolean);
+let rulesMemo = { key:undefined, lp:undefined, list:[] };
+function priceRules() {
+  const st = Repo.settings(), key = Array.isArray(st.priceRules) ? st.priceRules : null, lp = st.levelPrices || null;
+  if (rulesMemo.key === key && rulesMemo.lp === lp) return rulesMemo.list;
+  const raw = key || DEFAULT_PRICE_RULES.map(r => ({ ...r, price:lp && Object.hasOwn(lp, r.id) ? lp[r.id] : r.price }));
+  const list = raw.filter(r => r && r.id).map(r => ({ ...RULE_BASE, ...r, label:r.label || 'Subject price', match:ruleWords(r).map(normSubject).filter(w => w.trim()) }));
+  rulesMemo = { key, lp, list };
+  return list;
+}
+const ruleMatches = (r, subject) => { const t = normSubject(subject); return r.match.some(w => t.includes(w)) || (r.id === 'y11_maths' && SPECIAL_MATHS.test(subject || '')); };
+const priceRows = b => QUALS.filter(q => q.board === b);
 /* Student colours: rows of five, grouped like a palette chart. */
 const PALETTE = [
   { group:'Qualitative', rows:[
@@ -899,12 +926,10 @@ function inferLevel(s) {
   const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
   return best ? best[0] : suggestQual(stuSystem(s), s.yearGroup);
 }
-/* Further / Additional Maths, in any system and year group, have a price row of their own ('y11_maths'): a usual
-   price (1,500, like AS / A-level / SAT), tutor pay per tutor (falls back to their AS / A-level / SAT pay) and a special price
-   per student. The class keeps its own level (e.g. IGCSE); only the price and the tutor's pay use this row. */
+/* Further / Add Maths (the first subject price) also catches the ways it gets typed */
 const SPECIAL_MATHS = /further\s*(pure\s*)?math|further\s*pure|futures?\s*math|add(itional|\.|-)?\s*-?\s*math/i;   // Further / Further Pure / Add / Additional Maths, however it's typed
-const PRICE_RULE_TEXT = 'Further / Add Maths is the price of every Further Mathematics or Additional Mathematics class, in every system and year group; the class keeps its own level';
-const priceRule = c => SPECIAL_MATHS.test(c?.subject || '') ? 'y11_maths' : null;
+const PRICE_RULE_TEXT = 'A subject under Every system and year group has the same price whatever the student’s level: a class uses it when its subject contains one of the words, and keeps its own level';
+const priceRule = c => c?.subject ? priceRules().find(r => ruleMatches(r, c.subject))?.id || null : null;
 /* the level used for prices: the class's level, or else its students' level */
 const levelFor = (c, sid) => classLevel(c) || (sid ? stuLevel(Repo.student(sid)) : c.studentIds.map(x => stuLevel(Repo.student(x))).find(Boolean)) || null;
 const priceLevelFor = (c, sid) => priceRule(c, sid) || levelFor(c, sid);
@@ -1878,10 +1903,10 @@ async function run(fn) {
 }
 
 /* ---------- Lookups ---------- */
-const qual = id => QUALS.find(q => q.id === (QUAL_ALIAS[id] || id)) || PRICE_EXTRAS.find(q => q.id === id) || NO_QUAL;
+const qual = id => QUALS.find(q => q.id === (QUAL_ALIAS[id] || id)) || (id && priceRules().find(q => q.id === id)) || NO_QUAL;
 const boardOf = c => BOARDS.includes(c.examBoard) ? c.examBoard : qual(c.qualification).board || '';
 const classLevel = c => qual(c.qualification).id || null;
-const levelPrice = id => { const lp = Repo.settings().levelPrices || {}; return Object.hasOwn(lp, id) ? lp[id] : qual(id).price ?? null; };
+const levelPrice = id => { const rule = id && priceRules().find(r => r.id === id); if (rule) return rule.price ?? null; const lp = Repo.settings().levelPrices || {}; return Object.hasOwn(lp, id) ? lp[id] : qual(id).price ?? null; };
 const qualName = q => q.id ? `${q.label}${q.note && !q.label.includes(q.note.replace('Grade ', 'G')) ? ` (${q.note})` : ''}` : q.label;
 /* Readable text on a coloured block: dark ink or white, whichever contrasts more */
 const textOn = (() => {
@@ -3612,7 +3637,8 @@ function classFormHTML() {
 }
 /* the standard subjects first, then any other subject already used on a class */
 function subjectChoices(cur) {
-  const extra = [...new Set([...Repo.classes().map(c => c.subject), cur].filter(x => x && !SUBJECTS.includes(x)))].sort((a, b) => a.localeCompare(b));
+  const known = new Set(SUBJECTS.map(x => x.toLowerCase()));
+  const extra = [...new Set([...Repo.classes().map(c => c.subject), ...priceRules().flatMap(ruleWords), cur].filter(x => x && !known.has(x.toLowerCase())))].sort((a, b) => a.localeCompare(b));
   return [...SUBJECTS, ...extra];
 }
 function yearOptions(sys, cur) {
@@ -3875,9 +3901,71 @@ function levelPricesHTML() {
   return `<section class="lp-box" aria-labelledby="h-lp"><h3 id="h-lp">Usual price per hour <span class="muted">what a student pays for each level</span></h3>
     <div class="lp-grid">${BOARDS.map(b => `<div class="lp-col"><h4>${b}</h4>${priceRows(b).map(q => `<label class="lp-row${q.inherit ? ' lp-extra' : ''}"><span>${esc(q.label)}${q.note && !q.label.includes(q.note.replace('Grade ', 'G')) ? ` <span class="muted">${esc(q.note)}</span>` : ''}</span>
       <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${levelPrice(q.id) ?? ''}" placeholder="Not set" data-change="level-price" data-level="${q.id}" aria-label="Usual price per hour, ${esc(q.label)}"></span></label>`).join('')}</div>`).join('')}</div>
-    <div class="lp-extras"><h4>${EXTRAS_HEAD}</h4>${PRICE_EXTRAS.map(q => `<label class="lp-row"><span>${esc(q.label)} <span class="muted">Further Mathematics, Additional Mathematics</span></span>
-      <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${levelPrice(q.id) ?? ''}" placeholder="Not set" data-change="level-price" data-level="${q.id}" aria-label="Usual price per hour, ${esc(q.label)}, every year group"></span></label>`).join('')}</div>
+    ${subjectPricesHTML()}
     <p class="hint">Used for every class at that level. ${PRICE_RULE_TEXT}. To pay a tutor differently, open “Pay by level” for that tutor below; to charge one student differently, use Manage → Students.</p></section>`;
+}
+/* Every system and year group: subject prices the office can add, change and remove */
+function subjectPricesHTML() {
+  const rules = priceRules();
+  const row = r => `<div class="sr-row" data-rule="${esc(r.id)}">
+      <input type="text" class="sr-name" id="sr-${esc(r.id)}-label" value="${esc(r.label)}" maxlength="40" data-change="rule-field" data-rule="${esc(r.id)}" data-field="label" aria-label="Name of this subject price">
+      <input type="text" class="sr-words" id="sr-${esc(r.id)}-words" value="${esc(r.words || '')}" maxlength="200" placeholder="Words in the subject, e.g. SAT" data-change="rule-field" data-rule="${esc(r.id)}" data-field="words" aria-label="${esc(r.label)}: words in the subject, separated by commas">
+      <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" id="sr-${esc(r.id)}-price" value="${r.price ?? ''}" placeholder="Not set" data-change="rule-field" data-rule="${esc(r.id)}" data-field="price" aria-label="${esc(r.label)}: price per hour, every year group"></span>
+      <button type="button" class="btn btn-sm btn-quiet sr-del" data-action="rule-delete" data-rule="${esc(r.id)}" title="Remove ${esc(r.label)}" aria-label="Remove ${esc(r.label)}">${icon('trash')}</button>
+    </div>`;
+  return `<div class="lp-extras"><h4>${EXTRAS_HEAD} <span class="muted sr-sub">subjects with their own price</span></h4>
+    ${rules.length ? `<div class="sr-head" aria-hidden="true"><span>Name</span><span>Subject contains (separate with commas)</span><span>Price per hour</span><span></span></div>${rules.map(row).join('')}` : '<p class="muted sr-none">None yet. Every class uses the price of its level.</p>'}
+    <form class="sr-row sr-new" id="sr-new" autocomplete="off">
+      <input type="text" class="sr-name" id="sr-new-label" name="label" maxlength="40" placeholder="Name, e.g. SAT" aria-label="Name of the new subject price">
+      <input type="text" class="sr-words" id="sr-new-words" name="words" maxlength="200" placeholder="Words in the subject (the name if empty)" aria-label="Words in the subject for the new price">
+      <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" id="sr-new-price" name="price" placeholder="1500" aria-label="Price per hour for the new subject price"></span>
+      <button type="submit" class="btn btn-sm">${icon('plus')}Add</button>
+    </form></div>`;
+}
+const ruleRecord = r => ({ id:r.id, label:r.label, words:r.words || '', price:r.price ?? null });
+/* redraw Manage without losing the scroll position or the field being typed in */
+function renderManageKeep() {
+  const top = $('#modal-root .modal-body')?.scrollTop || 0, f = captureFocus($('#modal-root'));
+  renderManage();
+  const body = $('#modal-root .modal-body'); if (body) body.scrollTop = top;
+  restoreFocus(f);
+}
+async function saveRules(list, msg) {
+  const r = await run(() => Repo.saveSettings({ priceRules:list.map(ruleRecord) }));
+  await new Promise(res => setTimeout(res));   // let Tab or a click move the cursor first, then keep it there
+  renderManageKeep();
+  if (r.ok && msg) toast(msg);
+  return r.ok;
+}
+async function onRuleField(el) {
+  const { rule:id, field } = el.dataset, list = priceRules().map(ruleRecord), r = list.find(x => x.id === id); if (!r) return;
+  const raw = el.value.trim();
+  if (field === 'price') {
+    if (raw !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) { toast('Enter a price in baht per hour, for example 1500, or leave it empty.', { tone:'warn' }); el.value = r.price ?? ''; return; }
+    r.price = raw === '' ? null : Math.round(Number(raw));
+    return saveRules(list, `${r.label}: ${r.price != null ? `${money(r.price)} per hour in every year group` : 'no price, so its classes use their level’s price'}.`);
+  }
+  if (field === 'label') { if (!raw) { toast('A subject price needs a name.', { tone:'warn' }); el.value = r.label; return; } r.label = raw; }
+  if (field === 'words') r.words = raw;
+  return saveRules(list);
+}
+async function addRule(form) {
+  const fd = new FormData(form), label = String(fd.get('label') || '').trim(), words = String(fd.get('words') || '').trim() || label, raw = String(fd.get('price') || '').trim();
+  if (!label) { toast('Type a name, for example SAT.', { tone:'warn' }); form.elements.label.focus(); return; }
+  if (raw !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) { toast('Enter a price in baht per hour, for example 1500.', { tone:'warn' }); form.elements.price.focus(); return; }
+  const list = priceRules().map(ruleRecord);
+  if (list.some(r => r.label.toLowerCase() === label.toLowerCase())) { toast(`There’s already a subject price called “${label}”.`, { tone:'warn' }); return; }
+  const price = raw === '' ? 1500 : Math.round(Number(raw)), id = 'sp_' + Math.random().toString(36).slice(2, 9);
+  list.push({ id, label, words, price });
+  const n = Repo.classes().filter(c => c.subject && ruleMatches({ id, match:ruleWords({ words }).map(normSubject).filter(w => w.trim()) }, c.subject)).length;
+  document.activeElement?.blur();
+  if (await saveRules(list, `${label}: ${money(price)} per hour in every year group${n ? `, for ${plural(n, 'class', 'classes')} already loaded` : ''}.`)) $('#sr-new-label')?.focus();
+}
+async function deleteRule(id) {
+  const list = priceRules().map(ruleRecord), r = list.find(x => x.id === id); if (!r) return;
+  const n = Repo.classes().filter(c => priceRule(c) === id).length;
+  if (!await confirmDialog({ title:`Remove “${r.label}”?`, body:`${n ? `${plural(n, 'class', 'classes')} with this subject will` : 'Classes with this subject would'} use the price of their level again. Billing works prices out from the current settings, so this also changes months already shown there.`, ok:'Remove', danger:true })) return;
+  await saveRules(list.filter(x => x.id !== id), `${r.label} removed. Its classes use their level’s price.`);
 }
 function rateSummary(tid) {
   const r = Repo.rateTable()[tid] || {}, n = Object.keys(r.byLevel || {}).length;
@@ -3900,7 +3988,7 @@ function ratesGridHTML(t) {
   return `<div class="rates-grid">
     <div class="rate-default"><label>Tutor pay per hour, any level ${cell('hourlyRate', r.hourlyRate, 'Not set', `${t.name}: tutor pay per hour, any level`)}</label><span class="hint">Used for levels below that have no tutor pay of their own.</span></div>
     <table class="tbl rate-tbl"><thead><tr><th>Level</th><th class="num">Usual price</th><th>Tutor pay per hour <span class="muted">(actual teaching fee)</span></th><th>Institute share per hour</th><th class="num">Student pays</th></tr></thead>
-    <tbody>${BOARDS.map(b => `<tr class="rate-board"><th colspan="5">${b}</th></tr>${priceRows(b).map(row).join('')}`).join('')}<tr class="rate-board"><th colspan="5">${EXTRAS_HEAD}</th></tr>${PRICE_EXTRAS.map(row).join('')}</tbody></table>
+    <tbody>${BOARDS.map(b => `<tr class="rate-board"><th colspan="5">${b}</th></tr>${priceRows(b).map(row).join('')}`).join('')}${priceRules().length ? `<tr class="rate-board"><th colspan="5">${EXTRAS_HEAD}</th></tr>${priceRules().map(row).join('')}` : ''}</tbody></table>
     <p class="hint">Grey numbers are worked out for you: the institute share is the usual price minus the tutor pay. Type a share only if this tutor’s classes cost the student a different price. Pay slips use the tutor pay; receipts use what the student pays, unless the student has a special price (Students tab).</p>
     ${legacy.length ? `<p class="hint">Saved earlier by year group (no longer used): ${legacy.map(([y, v]) => `Year ${y.slice(1)} ${v.pay != null ? money(v.pay) : '—'} + ${v.cut != null ? money(v.cut) : '—'}`).join('; ')}.</p>` : ''}
   </div>`;
@@ -4010,8 +4098,9 @@ function studentsTabHTML() {
   const noLevel = list.filter(s => s.active !== false && !stuLevel(s) && inferLevel(s)).length;
   const off = levelMismatches(list);
   const lvOpts = s => { const cur = stuLevel(s); return `<option value="" ${cur ? '' : 'selected'}>Not set</option>` + QUALS.filter(q => q.board === stuSystem(s)).map(q => `<option value="${q.id}" ${q.id === cur ? 'selected' : ''} title="${esc(qualName(q))}">${esc(q.label)}</option>`).join(''); };
-  const takesY11Maths = s => s.specialPrices?.y11_maths != null || Repo.classes().some(c => c.studentIds.includes(s.id) && priceRule(c) === 'y11_maths');
-  const y11Row = s => takesY11Maths(s) ? `<label class="lv-sub">Further / Add Maths <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${s.specialPrices?.y11_maths ?? ''}" placeholder="${levelPrice('y11_maths') ?? 'Not set'}" data-change="entity" data-entity="student" data-id="${s.id}" data-field="specialPrices.y11_maths" aria-label="${esc(s.name)}: price per hour for Further or Additional Maths"></span></label>` : '';
+  const rules = priceRules(), takes = {};
+  for (const c of Repo.classes()) { const rid = priceRule(c); if (rid) for (const sid of c.studentIds) (takes[sid] ||= new Set()).add(rid); }
+  const ruleRows = s => rules.filter(r => s.specialPrices?.[r.id] != null || takes[s.id]?.has(r.id)).map(r => `<label class="lv-sub">${esc(r.label)} <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${s.specialPrices?.[r.id] ?? ''}" placeholder="${r.price ?? 'Not set'}" data-change="entity" data-entity="student" data-id="${s.id}" data-field="specialPrices.${esc(r.id)}" aria-label="${esc(s.name)}: price per hour for ${esc(r.label)}"></span></label>`).join('');
   const lvPrice = s => { const l = stuLevel(s), pr = s.hourlyPrice ?? (l ? levelPrice(l) : null); return pr != null ? `${money(pr)}/h${s.hourlyPrice != null ? ' <span class="muted">special</span>' : ''}` : ''; };
   return `<div class="stu-tools">
       <div class="search">${icon('search')}<input id="stu-q" type="search" value="${esc(ui.stuQ)}" placeholder="Find a student" aria-label="Find a student"></div>
@@ -4036,7 +4125,7 @@ function studentsTabHTML() {
       <td><input type="text" value="${esc(s.name)}" data-change="entity" data-entity="student" data-id="${s.id}" data-field="name" aria-label="Name"></td>
       <td><select data-change="entity" data-entity="student" data-id="${s.id}" data-field="system" aria-label="System of ${esc(s.name)}">${sysOpts(stuSystem(s))}</select></td>
       <td><select data-change="entity" data-entity="student" data-id="${s.id}" data-field="yearGroup" aria-label="Year group of ${esc(s.name)}">${yearOptions(stuSystem(s), s.yearGroup)}</select></td>
-      <td><div class="lv-cell" style="--qc:${qual(stuLevel(s)).color}"><select data-change="entity" data-entity="student" data-id="${s.id}" data-field="level" aria-label="Level of ${esc(s.name)}">${lvOpts(s)}</select><span class="lv-price">${lvPrice(s)}</span>${y11Row(s)}</div></td>
+      <td><div class="lv-cell" style="--qc:${qual(stuLevel(s)).color}"><select data-change="entity" data-entity="student" data-id="${s.id}" data-field="level" aria-label="Level of ${esc(s.name)}">${lvOpts(s)}</select><span class="lv-price">${lvPrice(s)}</span>${ruleRows(s)}</div></td>
       <td><input type="text" value="${esc(s.contact || '')}" data-change="entity" data-entity="student" data-id="${s.id}" data-field="contact" aria-label="Contact for ${esc(s.name)}"></td>
       <td><span class="rate-in">฿<input type="number" min="0" step="50" value="${s.hourlyPrice ?? ''}" placeholder="Usual" data-change="entity" data-entity="student" data-id="${s.id}" data-field="hourlyPrice" aria-label="Special price per hour for ${esc(s.name)}"></span></td>
       <td>${plural(upcoming(s.id), 'class', 'classes')}</td>
@@ -4044,18 +4133,18 @@ function studentsTabHTML() {
       <td><button type="button" class="btn btn-sm btn-ghost row-del" data-action="delete-student" data-id="${s.id}" aria-label="Delete ${esc(s.name)}" title="Delete ${esc(s.name)}">${icon('trash')}</button></td>
     </tr>`).join('')}
     </tbody></table></div>
-    <p class="hint" style="margin-top:10px">Each student’s colour shows on the board and calendar, so you can spot them at a glance. Contact details are admin-only; tutors see names and colours on their own classes. Leave the special price empty to charge the usual price for each class’s level (Tutors and rates); a special price applies to all of the student’s subjects except Further / Add Maths, which uses the Further / Add Maths price (or the student’s own price for it, under Level and price). Untick Active to hide a student who has stopped for now; delete only a name added by mistake or someone who has left.</p>`;
+    <p class="hint" style="margin-top:10px">Each student’s colour shows on the board and calendar, so you can spot them at a glance. Contact details are admin-only; tutors see names and colours on their own classes. Leave the special price empty to charge the usual price for each class’s level (Tutors and rates); a special price applies to all of the student’s subjects except those with their own price (Tutors and rates → Every system and year group, e.g. Further / Add Maths or SAT): those use that price, or the student’s own price for it under Level and price. Untick Active to hide a student who has stopped for now; delete only a name added by mistake or someone who has left.</p>`;
 }
 /* Every student with their details and classes, for Excel (UTF-8 with BOM so Thai names open correctly) */
 async function exportStudents() {
   if (CLOUD) { toast('Collecting every class…'); const r = await run(() => Repo.loadAll()); if (!r.ok) return; }
-  const today = bkkNow().date, classes = Repo.classes();
-  const rows = [['Student ID', 'Name', 'System', 'Year group', 'Level', 'Usual price per hour (THB)', 'Contact', 'Colour', 'Special price per hour (THB)', 'Further / Add Maths price (THB)', 'Active', 'Subjects', 'Tutors', 'Classes so far', 'Upcoming classes', 'First class', 'Last class', 'Next class']];
+  const today = bkkNow().date, classes = Repo.classes(), rules = priceRules();
+  const rows = [['Student ID', 'Name', 'System', 'Year group', 'Level', 'Usual price per hour (THB)', 'Contact', 'Colour', 'Special price per hour (THB)', ...rules.map(r => `${r.label} price (THB)`), 'Active', 'Subjects', 'Tutors', 'Classes so far', 'Upcoming classes', 'First class', 'Last class', 'Next class']];
   const list = Repo.students().sort((a, b) => a.name.localeCompare(b.name));
   for (const st of list) {
     const mine = classes.filter(c => c.studentIds.includes(st.id) && !c.tutorCancel && !ccOf(c, st.id)).sort(byStart);
     const past = mine.filter(c => c.date < today), next = mine.filter(c => c.date >= today);
-    rows.push([st.id, st.name, stuSystem(st), stuYear(st), stuLevel(st) ? qual(stuLevel(st)).label : '', stuLevel(st) ? levelPrice(stuLevel(st)) ?? '' : '', st.contact || '', st.color || '', st.hourlyPrice ?? '', st.specialPrices?.y11_maths ?? '', st.active === false ? 'No' : 'Yes',
+    rows.push([st.id, st.name, stuSystem(st), stuYear(st), stuLevel(st) ? qual(stuLevel(st)).label : '', stuLevel(st) ? levelPrice(stuLevel(st)) ?? '' : '', st.contact || '', st.color || '', st.hourlyPrice ?? '', ...rules.map(r => st.specialPrices?.[r.id] ?? ''), st.active === false ? 'No' : 'Yes',
       [...new Set(mine.map(c => c.subject).filter(Boolean))].sort().join('; '), [...new Set(mine.map(classTutor))].sort().join('; '),
       past.length, next.length, mine[0]?.date || '', past.at(-1)?.date || '', next[0] ? `${next[0].date} ${hm(next[0].startTime)}` : '']);
   }
@@ -4332,7 +4421,7 @@ async function onRateField(el) {
 async function onLevelPrice(el) {
   const lvl = el.dataset.level, raw = el.value.trim(), v = raw === '' ? null : Math.round(Number(raw));
   if (raw !== '' && (!Number.isFinite(Number(raw)) || Number(raw) < 0)) { toast('Enter a price in baht per hour, for example 1300, or leave it empty.', { tone:'warn' }); el.value = levelPrice(lvl) ?? ''; return; }
-  const cur = Object.fromEntries([...QUALS, ...PRICE_EXTRAS].map(q => [q.id, levelPrice(q.id)]));
+  const cur = { ...(Repo.settings().levelPrices || {}), ...Object.fromEntries(QUALS.map(q => [q.id, levelPrice(q.id)])) };
   const r = await run(() => Repo.saveSettings({ levelPrices:{ ...cur, [lvl]:v } }));
   if (r.ok) { refreshRateCells(); toast(`${qual(lvl).label}: usual price ${v != null ? money(v) : 'cleared'} per hour.`); }
 }
@@ -4633,6 +4722,7 @@ const actions = {
   'fill-levels': () => fillLevels(),
   'match-levels': () => matchLevels(),
   'delete-student': el => deleteStudent(el.dataset.id),
+  'rule-delete': el => deleteRule(el.dataset.rule),
   'cal-find-go': el => {
     ui.cal.date = el.dataset.date; ui.tgKey = null; renderMain();
     const hit = $(`.cal-wrap .ev[data-id="${CSS.escape(el.dataset.id)}"]`);
@@ -4725,6 +4815,7 @@ function onChange(e) {
     case 'rate': return onRateChange(t);
     case 'rate-field': return onRateField(t);
     case 'level-price': return onLevelPrice(t);
+    case 'rule-field': return onRuleField(t);
     case 'ns-system': ui.nsSystem = t.value; $('#ns-year').innerHTML = yearOptions(t.value, null).replace('>Not set<', '>Year group<'); $('#ns-level').innerHTML = nsLevelOpts(t.value, suggestQual(t.value, null) || ''); return;
     case 'ns-level': t.dataset.touched = '1'; return;
     case 'ns-year': { const l = suggestQual($('#ns-system').value, Number(t.value) || null); if (l && !$('#ns-level').dataset.touched) $('#ns-level').value = l; return; }
@@ -4765,6 +4856,7 @@ function onInput(e) {
 function onSubmit(e) { e.preventDefault(); submitForm(e.target); }
 function submitForm(f) {
   if (f.id === 'class-form') return submitClassForm();
+  if (f.id === 'sr-new') return addRule(f);
   if (f.dataset.form) return onFormSubmit(f);
 }
 function trapTab(e) {
