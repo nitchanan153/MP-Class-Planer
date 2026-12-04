@@ -286,6 +286,7 @@ button.free:hover{background:rgba(34,96,211,.12);border-color:var(--focus)}
 .nowline::before{content:"";position:absolute;left:-4px;top:-3px;width:8px;height:8px;border-radius:50%;background:var(--red)}
 .mt-bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;margin-bottom:10px}
 .mt-bar select{width:auto}
+.price-src{font-size:11px;white-space:nowrap}
 .cal-zoom{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700;color:var(--ink-2)}
 .cal-zoom input[type=range]{width:110px;padding:0;border:0;background:none;accent-color:#2B5F9E}
 .cal-zoom output{min-width:2.6em;font-variant-numeric:tabular-nums}
@@ -901,7 +902,7 @@ function inferLevel(s) {
 /* Further / Additional Maths, in any system and year group, have a price row of their own ('y11_maths'): a usual
    price (1,500, like AS / A-level), tutor pay per tutor (falls back to their AS / A-level pay) and a special price
    per student. The class keeps its own level (e.g. IGCSE); only the price and the tutor's pay use this row. */
-const SPECIAL_MATHS = /further\s*math|add(itional|\.)?\s*math/i;
+const SPECIAL_MATHS = /further\s*(pure\s*)?math|further\s*pure|futures?\s*math|add(itional|\.|-)?\s*-?\s*math/i;   // Further / Further Pure / Add / Additional Maths, however it's typed
 const PRICE_RULE_TEXT = 'Further / Add Maths is the price of every Further Mathematics or Additional Mathematics class, in every system and year group; the class keeps its own level';
 const priceRule = c => SPECIAL_MATHS.test(c?.subject || '') ? 'y11_maths' : null;
 /* the level used for prices: the class's level, or else its students' level */
@@ -1912,9 +1913,15 @@ function rateFor(tutorId, level) {
   const autoCut = list != null && pay != null ? list - pay : null, cut = L.cut ?? autoCut;
   return { pay, cut, autoCut, list, price:pay != null && cut != null ? pay + cut : list };
 }
+/* What a student pays per hour for a class. Further / Add Maths goes by the subject: the student's own price for it,
+   or else the Further / Add Maths price, even when the student has a special price for their other subjects. */
 function studentPrice(c, sid) {
   const s = Repo.student(sid), rule = priceRule(c, sid);
-  if (rule && s?.specialPrices?.[rule] != null) return { price:s.specialPrices[rule], special:true };   // their price for Further / Add Maths
+  if (rule) {
+    if (s?.specialPrices?.[rule] != null) return { price:s.specialPrices[rule], special:true, rule };
+    const r = rateFor(c.tutorId, rule);
+    if (r.price != null) return { price:r.price, special:false, rule };
+  }
   if (s?.hourlyPrice != null) return { price:s.hourlyPrice, special:true };
   const r = rateFor(c.tutorId, priceLevelFor(c, sid));
   return { price:r.price ?? Repo.settings().defaultStudentPrice ?? null, special:false };
@@ -2796,15 +2803,16 @@ function monthBill(month) {
   for (const c of Repo.classes().filter(x => x.date.slice(0, 7) === month).sort(byStart)) for (const sid of c.studentIds) {
     const s = Repo.student(sid), r = ccOf(c, sid), mins = classMinutes(c), subject = c.subject || 'Other';
     const kind = c.tutorCancel ? 'credit' : r ? (r.charge ? 'late' : 'credit') : c.status === 'completed' ? 'taught' : 'open';
-    const { price, special } = studentPrice(c, sid), charged = kind === 'taught' || kind === 'late', key = billKey(sid, subject);
+    const { price, special, rule } = studentPrice(c, sid), charged = kind === 'taught' || kind === 'late', key = billKey(sid, subject);
     (by[key] ||= { key, ref:billRef(sid, subject), sid, subject, name:studentName(c, sid), year:stuYear(s) || null, color:s?.color || null, lines:[] })
-      .lines.push({ c, r, mins, kind, byTutor:!!c.tutorCancel, charged, price, special, amount:charged && price != null ? mins / 60 * price : null });
+      .lines.push({ c, r, mins, kind, byTutor:!!c.tutorCancel, charged, price, special, rule, amount:charged && price != null ? mins / 60 * price : null });
   }
   return Object.values(by).map(x => {
     const sum = k => x.lines.filter(l => l.kind === k).reduce((a, l) => a + l.mins, 0);
     const chargedMin = sum('taught') + sum('late'), price = commonPrice(x.lines);
     const tutors = [...new Set(x.lines.map(l => classTutor(l.c)))];
-    return { ...x, tutors, price, taught:sum('taught'), late:sum('late'), credit:sum('credit'), open:sum('open'), chargedMin, amount:price != null ? chargedMin / 60 * price : null };
+    const at = x.lines.find(l => l.price === price) || {};
+    return { ...x, tutors, price, priceRule:at.rule || null, priceSpecial:!!at.special, taught:sum('taught'), late:sum('late'), credit:sum('credit'), open:sum('open'), chargedMin, amount:price != null ? chargedMin / 60 * price : null };
   }).sort((a, b) => a.name.localeCompare(b.name) || a.subject.localeCompare(b.subject));
 }
 const billKey = (sid, subject) => `${sid}|${subject}`;
@@ -2829,7 +2837,7 @@ function studentBillData(month) {
   const carried = creditInto(month), rows = monthBill(month);
   for (const [key, { mins, x }] of Object.entries(carried)) if (mins > 0 && !rows.some(r => r.key === key)) {   // credit but no classes this month
     const s = Repo.student(x.sid);
-    rows.push({ key, ref:x.ref, sid:x.sid, subject:x.subject, name:s?.name || x.name, year:stuYear(s) || x.year, color:s?.color || x.color, tutors:x.tutors, price:x.price, lines:[], taught:0, late:0, credit:0, open:0, chargedMin:0, amount:null });
+    rows.push({ key, ref:x.ref, sid:x.sid, subject:x.subject, name:s?.name || x.name, year:stuYear(s) || x.year, color:s?.color || x.color, tutors:x.tutors, price:x.price, priceRule:x.priceRule, priceSpecial:x.priceSpecial, lines:[], taught:0, late:0, credit:0, open:0, chargedMin:0, amount:null });
   }
   return rows.map(x => {
     const prevCredit = carried[x.key]?.mins || 0, booked = x.taught + x.late + x.credit + x.open;
@@ -2905,7 +2913,7 @@ function studentBillsHTML(month) {
         <td><strong>${dot(r.color)}${esc(r.name)}</strong>${r.year ? ` <span class="muted">${r.year}</span>` : ''}</td>
         <td>${esc(r.subject)}<br><span class="muted">${esc(r.tutors.join(', '))}</span></td>
         <td class="num">${r.lines.length}</td><td class="num">${hoursOr(r.booked)}</td><td class="num">${hoursOr(r.taught)}</td><td class="num">${hoursOr(r.late)}</td><td class="num">${hoursOr(r.credit)}</td><td class="num muted">${hoursOr(r.open)}</td>
-        <td class="num">${hoursOr(r.prevCredit)}</td><td class="num">${r.price != null ? money(r.price) : '—'}</td><td class="num">${r.paidAmount != null ? money(r.paidAmount) : '—'}</td><td class="num">${r.nextCredit ? `<span class="credit-in">${hoursLabel(r.nextCredit)}</span>` : '—'}</td>
+        <td class="num">${hoursOr(r.prevCredit)}</td><td class="num">${r.price != null ? money(r.price) : '—'}${r.price != null && (r.priceRule || r.priceSpecial) ? `<br><span class="muted price-src">${r.priceRule ? `${esc(qual(r.priceRule).label)}${r.priceSpecial ? ', own price' : ''}` : 'Special price'}</span>` : ''}</td><td class="num">${r.paidAmount != null ? money(r.paidAmount) : '—'}</td><td class="num">${r.nextCredit ? `<span class="credit-in">${hoursLabel(r.nextCredit)}</span>` : '—'}</td>
         <td>${paidCell(pays, 'student', r.ref, month, { amount:r.paidAmount, minutes:r.paidMin }, `Payment received from ${r.name}'s parents for ${r.subject}, ${monthName(month)}`)}</td>
         <td><button type="button" class="btn btn-sm" data-action="doc-open" data-kind="receipt" data-id="${esc(r.ref)}">${icon('file', 'icon icon-xs')}Receipt</button></td>
       </tr>`).join('') || '<tr><td colspan="14" class="muted">No classes in this month.</td></tr>'}</tbody>
@@ -4036,7 +4044,7 @@ function studentsTabHTML() {
       <td><button type="button" class="btn btn-sm btn-ghost row-del" data-action="delete-student" data-id="${s.id}" aria-label="Delete ${esc(s.name)}" title="Delete ${esc(s.name)}">${icon('trash')}</button></td>
     </tr>`).join('')}
     </tbody></table></div>
-    <p class="hint" style="margin-top:10px">Each student’s colour shows on the board and calendar, so you can spot them at a glance. Contact details are admin-only; tutors see names and colours on their own classes. Leave the special price empty to charge the usual price for each class’s level (Tutors and rates); a special price applies to all of the student’s subjects. Untick Active to hide a student who has stopped for now; delete only a name added by mistake or someone who has left.</p>`;
+    <p class="hint" style="margin-top:10px">Each student’s colour shows on the board and calendar, so you can spot them at a glance. Contact details are admin-only; tutors see names and colours on their own classes. Leave the special price empty to charge the usual price for each class’s level (Tutors and rates); a special price applies to all of the student’s subjects except Further / Add Maths, which uses the Further / Add Maths price (or the student’s own price for it, under Level and price). Untick Active to hide a student who has stopped for now; delete only a name added by mistake or someone who has left.</p>`;
 }
 /* Every student with their details and classes, for Excel (UTF-8 with BOM so Thai names open correctly) */
 async function exportStudents() {
