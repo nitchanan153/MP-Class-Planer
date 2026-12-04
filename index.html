@@ -832,10 +832,10 @@ const BOARDS = ['UK', 'US', 'University'];
 const QUALS = [
   { id:'pre_igcse',  board:'UK',         label:'Pre-IGCSE',           note:'Year 8 and below', price:1200, color:'#3F88B8' },
   { id:'igcse',      board:'UK',         label:'IGCSE',               note:'Year 9–11',        price:1300, color:'#2B5F9E' },
-  { id:'as_a_level', board:'UK',         label:'AS / A-level',        note:'Year 12–13',       price:1500, color:'#8A3A73' },
+  { id:'as_a_level', board:'UK',         label:'AS / A-level / SAT',  note:'Year 12–13',       price:1500, color:'#8A3A73' },
   { id:'my_6_7',     board:'US',         label:'Below Grade 8',       note:'',                 price:1200, color:'#2F8A57' },   // ids kept from an earlier naming
   { id:'my_8_9',     board:'US',         label:'Middle Grade',        note:'Grade 8–10',       price:1300, color:'#A87406' },
-  { id:'ib_a_level', board:'US',         label:'IB / A-level',        note:'Grade 11–12',      price:1500, color:'#B4532A' },
+  { id:'ib_a_level', board:'US',         label:'IB / A-level / SAT',  note:'Grade 11–12',      price:1500, color:'#B4532A' },
   { id:'university', board:'University', label:'University',          note:'',             price:null, color:'#5B4BA8' },
 ];
 const QUAL_ALIAS = { gcse:'igcse', as_level:'as_a_level', a_level:'as_a_level' };   // older classes
@@ -882,7 +882,7 @@ const AUTO_COLOURS = (() => {
 })();
 const NO_COLOUR = '#8C96A8';
 const isHex = v => /^#[0-9a-f]{6}$/i.test(String(v || ''));
-/* Used only when importing: Year 8 and below Pre-IGCSE, Y9–11 IGCSE, Y12–13 AS / A-level */
+/* Used only when importing: Year 8 and below Pre-IGCSE, Y9–11 IGCSE, Y12–13 AS / A-level / SAT */
 const yearToQual = y => !y ? '' : y <= 8 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';
 /* Year groups per system: UK Year 5–13, US Grade 5–12, University Year 1–4 (stored as the number) */
 const YEAR_RANGES = { UK:[5,6,7,8,9,10,11,12,13], US:[5,6,7,8,9,10,11,12], University:[1,2,3,4] };
@@ -900,7 +900,7 @@ function inferLevel(s) {
   return best ? best[0] : suggestQual(stuSystem(s), s.yearGroup);
 }
 /* Further / Additional Maths, in any system and year group, have a price row of their own ('y11_maths'): a usual
-   price (1,500, like AS / A-level), tutor pay per tutor (falls back to their AS / A-level pay) and a special price
+   price (1,500, like AS / A-level / SAT), tutor pay per tutor (falls back to their AS / A-level / SAT pay) and a special price
    per student. The class keeps its own level (e.g. IGCSE); only the price and the tutor's pay use this row. */
 const SPECIAL_MATHS = /further\s*(pure\s*)?math|further\s*pure|futures?\s*math|add(itional|\.|-)?\s*-?\s*math/i;   // Further / Further Pure / Add / Additional Maths, however it's typed
 const PRICE_RULE_TEXT = 'Further / Add Maths is the price of every Further Mathematics or Additional Mathematics class, in every system and year group; the class keeps its own level';
@@ -912,8 +912,8 @@ const priceLevelFor = (c, sid) => priceRule(c, sid) || levelFor(c, sid);
 function suggestQual(sys, y) {
   if (sys === 'University') return 'university';
   if (!y) return null;
-  if (sys === 'US') return y <= 7 ? 'my_6_7' : y <= 10 ? 'my_8_9' : 'ib_a_level';   // below Grade 8, Middle Grade 8–10, IB / A-level 11–12
-  return y <= 8 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';   // Pre-IGCSE Year 8 and below, IGCSE Year 9–11, AS / A-level Year 12–13
+  if (sys === 'US') return y <= 7 ? 'my_6_7' : y <= 10 ? 'my_8_9' : 'ib_a_level';   // below Grade 8, Middle Grade 8–10, IB / A-level / SAT 11–12
+  return y <= 8 ? 'pre_igcse' : y <= 11 ? 'igcse' : 'as_a_level';   // Pre-IGCSE Year 8 and below, IGCSE Year 9–11, AS / A-level / SAT Year 12–13
 }
 const SUBJECTS = ['Mathematics','Additional Mathematics','Further Mathematics','Physics','Chemistry','Biology','Combined Science','English Language','English Literature','English as a Second Language','Economics','Business','Accounting','Computer Science','Psychology','Geography','History','Thai','Chinese'];
 const STATUSES = [
@@ -1905,7 +1905,7 @@ const cancelTag = c => c.tutorCancel ? 'CC (tutor)' : 'CC';
    Leave cut empty to keep the level's usual price (cut = usual price − pay). A level without its own pay uses the
    tutor's pay for any level (hourlyRate). With no tutor pay at all the student still pays the usual price.
    A student's special price (Manage → Students) overrides all of this. (byYear and instituteCut are from an earlier version, unused.) */
-/* the tutor pay a level falls back to: Further / Add Maths uses their AS / A-level pay, then their pay for any level */
+/* the tutor pay a level falls back to: Further / Add Maths uses their AS / A-level / SAT pay, then their pay for any level */
 const inheritedPay = (r, level) => { const from = qual(level).inherit; return (from ? r.byLevel?.[from]?.pay : null) ?? r.hourlyRate ?? null; };
 function rateFor(tutorId, level) {
   const r = Repo.rateTable()[tutorId] || {}, L = level ? r.byLevel?.[level] || {} : {};
