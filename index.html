@@ -623,6 +623,9 @@ button.free:hover{background:rgba(34,96,211,.12);border-color:var(--focus)}
 .lv-sub{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;font-size:12px;font-weight:700;color:#6B2F5B;white-space:nowrap;margin-top:2px}
 .lv-sub .rate-in input{width:84px}
 .lp-row.lp-extra{border-top:1px dashed var(--rule);padding-top:6px}
+.lp-extras{margin-top:10px;padding-top:8px;border-top:1px dashed var(--rule);max-width:calc((100% - 36px) / 3 * 2 + 18px)}
+.lp-extras h4{font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-3);margin:0 0 4px}
+@media (max-width:760px){ .lp-extras{max-width:none} }
 .row-del:hover{color:var(--red);background:#FDECEE}
 .swatch-btn{width:30px;height:24px;border-radius:5px;border:1px solid rgba(27,42,74,.25);background:var(--sw);cursor:pointer;display:inline-block;vertical-align:middle}
 .swatch-btn.none{background:linear-gradient(135deg,transparent 46%,#C9D0DB 46% 54%,transparent 54%),#fff}
@@ -812,8 +815,10 @@ const QUALS = [
 ];
 const QUAL_ALIAS = { gcse:'igcse', as_level:'as_a_level', a_level:'as_a_level' };   // older classes
 const NO_QUAL = { id:'', board:'', label:'Level not set', note:'', price:null, color:'#7C879C' };
-/* price rows that aren't a class level (see priceRule) */
-const PRICE_EXTRAS = [{ id:'y11_maths', board:'UK', label:'Further / Add Maths', note:'Year 11', price:1500, color:'#8A3A73', inherit:'as_a_level' }];
+/* price rows that aren't a class level (see priceRule); they apply to every system and year group.
+   The id 'y11_maths' is kept from when this row was for Year 11 only, so saved prices still match. */
+const PRICE_EXTRAS = [{ id:'y11_maths', board:'', label:'Further / Add Maths', note:'', price:1500, color:'#8A3A73', inherit:'as_a_level' }];
+const EXTRAS_HEAD = 'Every system and year group';
 const priceRows = b => [...QUALS.filter(q => q.board === b), ...PRICE_EXTRAS.filter(q => q.board === b)];
 /* Student colours: rows of five, grouped like a palette chart. */
 const PALETTE = [
@@ -869,16 +874,12 @@ function inferLevel(s) {
   const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0];
   return best ? best[0] : suggestQual(stuSystem(s), s.yearGroup);
 }
-/* Further / Additional Maths in UK Year 11 have a price row of their own ('y11_maths'): a usual price (1,500, like
-   AS / A-level), tutor pay per tutor (falls back to their AS / A-level pay) and a special price per student.
-   The class keeps its own level (IGCSE); only the price and the tutor's pay use this row. */
+/* Further / Additional Maths, in any system and year group, have a price row of their own ('y11_maths'): a usual
+   price (1,500, like AS / A-level), tutor pay per tutor (falls back to their AS / A-level pay) and a special price
+   per student. The class keeps its own level (e.g. IGCSE); only the price and the tutor's pay use this row. */
 const SPECIAL_MATHS = /further\s*math|add(itional|\.)?\s*math/i;
-const PRICE_RULE_TEXT = 'Further / Add Maths is for Further Mathematics or Additional Mathematics classes in Year 11, which keep their IGCSE level';
-function priceRule(c, sid) {
-  const s = sid ? Repo.student(sid) : null;
-  const year = Number(c.yearGroup) || s?.yearGroup || null, board = boardOf(c) || (s ? stuSystem(s) : 'UK');
-  return board === 'UK' && year === 11 && SPECIAL_MATHS.test(c.subject || '') ? 'y11_maths' : null;
-}
+const PRICE_RULE_TEXT = 'Further / Add Maths is the price of every Further Mathematics or Additional Mathematics class, in every system and year group; the class keeps its own level';
+const priceRule = c => SPECIAL_MATHS.test(c?.subject || '') ? 'y11_maths' : null;
 /* the level used for prices: the class's level, or else its students' level */
 const levelFor = (c, sid) => classLevel(c) || (sid ? stuLevel(Repo.student(sid)) : c.studentIds.map(x => stuLevel(Repo.student(x))).find(Boolean)) || null;
 const priceLevelFor = (c, sid) => priceRule(c, sid) || levelFor(c, sid);
@@ -3800,6 +3801,8 @@ function levelPricesHTML() {
   return `<section class="lp-box" aria-labelledby="h-lp"><h3 id="h-lp">Usual price per hour <span class="muted">what a student pays for each level</span></h3>
     <div class="lp-grid">${BOARDS.map(b => `<div class="lp-col"><h4>${b}</h4>${priceRows(b).map(q => `<label class="lp-row${q.inherit ? ' lp-extra' : ''}"><span>${esc(q.label)}${q.note && !q.label.includes(q.note.replace('Grade ', 'G')) ? ` <span class="muted">${esc(q.note)}</span>` : ''}</span>
       <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${levelPrice(q.id) ?? ''}" placeholder="Not set" data-change="level-price" data-level="${q.id}" aria-label="Usual price per hour, ${esc(q.label)}"></span></label>`).join('')}</div>`).join('')}</div>
+    <div class="lp-extras"><h4>${EXTRAS_HEAD}</h4>${PRICE_EXTRAS.map(q => `<label class="lp-row"><span>${esc(q.label)} <span class="muted">Further Mathematics, Additional Mathematics</span></span>
+      <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${levelPrice(q.id) ?? ''}" placeholder="Not set" data-change="level-price" data-level="${q.id}" aria-label="Usual price per hour, ${esc(q.label)}, every year group"></span></label>`).join('')}</div>
     <p class="hint">Used for every class at that level. ${PRICE_RULE_TEXT}. To pay a tutor differently, open “Pay by level” for that tutor below; to charge one student differently, use Manage → Students.</p></section>`;
 }
 function rateSummary(tid) {
@@ -3823,7 +3826,7 @@ function ratesGridHTML(t) {
   return `<div class="rates-grid">
     <div class="rate-default"><label>Tutor pay per hour, any level ${cell('hourlyRate', r.hourlyRate, 'Not set', `${t.name}: tutor pay per hour, any level`)}</label><span class="hint">Used for levels below that have no tutor pay of their own.</span></div>
     <table class="tbl rate-tbl"><thead><tr><th>Level</th><th class="num">Usual price</th><th>Tutor pay per hour <span class="muted">(actual teaching fee)</span></th><th>Institute share per hour</th><th class="num">Student pays</th></tr></thead>
-    <tbody>${BOARDS.map(b => `<tr class="rate-board"><th colspan="5">${b}</th></tr>${priceRows(b).map(row).join('')}`).join('')}</tbody></table>
+    <tbody>${BOARDS.map(b => `<tr class="rate-board"><th colspan="5">${b}</th></tr>${priceRows(b).map(row).join('')}`).join('')}<tr class="rate-board"><th colspan="5">${EXTRAS_HEAD}</th></tr>${PRICE_EXTRAS.map(row).join('')}</tbody></table>
     <p class="hint">Grey numbers are worked out for you: the institute share is the usual price minus the tutor pay. Type a share only if this tutor’s classes cost the student a different price. Pay slips use the tutor pay; receipts use what the student pays, unless the student has a special price (Students tab).</p>
     ${legacy.length ? `<p class="hint">Saved earlier by year group (no longer used): ${legacy.map(([y, v]) => `Year ${y.slice(1)} ${v.pay != null ? money(v.pay) : '—'} + ${v.cut != null ? money(v.cut) : '—'}`).join('; ')}.</p>` : ''}
   </div>`;
@@ -3933,7 +3936,7 @@ function studentsTabHTML() {
   const noLevel = list.filter(s => s.active !== false && !stuLevel(s) && inferLevel(s)).length;
   const off = levelMismatches(list);
   const lvOpts = s => { const cur = stuLevel(s); return `<option value="" ${cur ? '' : 'selected'}>Not set</option>` + QUALS.filter(q => q.board === stuSystem(s)).map(q => `<option value="${q.id}" ${q.id === cur ? 'selected' : ''} title="${esc(qualName(q))}">${esc(q.label)}</option>`).join(''); };
-  const takesY11Maths = s => s.specialPrices?.y11_maths != null || (stuSystem(s) === 'UK' && s.yearGroup === 11 && Repo.classes().some(c => c.studentIds.includes(s.id) && priceRule(c, s.id) === 'y11_maths'));
+  const takesY11Maths = s => s.specialPrices?.y11_maths != null || Repo.classes().some(c => c.studentIds.includes(s.id) && priceRule(c) === 'y11_maths');
   const y11Row = s => takesY11Maths(s) ? `<label class="lv-sub">Further / Add Maths <span class="rate-in">฿<input type="number" inputmode="numeric" min="0" step="50" value="${s.specialPrices?.y11_maths ?? ''}" placeholder="${levelPrice('y11_maths') ?? 'Not set'}" data-change="entity" data-entity="student" data-id="${s.id}" data-field="specialPrices.y11_maths" aria-label="${esc(s.name)}: price per hour for Further or Additional Maths"></span></label>` : '';
   const lvPrice = s => { const l = stuLevel(s), pr = s.hourlyPrice ?? (l ? levelPrice(l) : null); return pr != null ? `${money(pr)}/h${s.hourlyPrice != null ? ' <span class="muted">special</span>' : ''}` : ''; };
   return `<div class="stu-tools">
